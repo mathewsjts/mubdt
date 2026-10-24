@@ -95,10 +95,12 @@ Sources/MUBDTCore/      lógica sem UI
   Localizer.swift         casamento grade × mapa (local e global)
   Pathfinder.swift        A* sobre os custos de caminhada
   Capture.swift           ScreenCaptureKit
-  Input.swift             cliques e teclas (CGEvent)
+  FrameSource.swift       captura compartilhada entre Cavebot, Healer e Calibração
+  Input.swift             cliques e teclas (CGEvent), em sequência entre os módulos
   Cavebot.swift           loop principal
-  Healer.swift            Regras de cura e o passo de decisão do Healer
-  HealerLoop.swift        loop do Healer (captura → leitura das barras → hotkeys)
+  Healer.swift            loop do Healer (captura → leitura das barras → hotkeys)
+  HealerDecision.swift    passo de decisão do Healer, por Canal
+  CureRule.swift          Regras de cura e configurações do Healer
 Sources/MUBDT/          app SwiftUI (mapa, waypoints, calibração)
 Sources/mubdt-cli/      ferramenta de teste offline
 ```
