@@ -26,6 +26,7 @@ final class AppState: ObservableObject {
         didSet {
             bot.update(config: config)
             if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "botConfig") }
+            if config.vitalsAreas != oldValue.vitalsAreas { readCalibrationVitals() }
         }
     }
     @Published var mapSource: MapSource {
@@ -264,7 +265,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Saves what the bot sees (capture, minimap crop, reading, permissions, log) to a folder for troubleshooting.
+    /// Saves what the bot sees (capture, minimap crop, readings of the minimap and of the HP and
+    /// Mana bars, permissions, log) to a folder for troubleshooting.
     func saveDiagnostics() {
         refreshPermissions()
         let formatter = DateFormatter()
@@ -298,6 +300,7 @@ final class AppState: ObservableObject {
                     lines.append("grid: nil")
                 }
                 lines.append("locate: \(result.map { "\($0.position) score=\($0.score) n=\($0.compared) ambiguous=\($0.ambiguous)" } ?? "nil")")
+                lines += await diagnoseVitals(frame, in: dir)
             } catch {
                 lines.append("captureError: \(error.localizedDescription)")
             }

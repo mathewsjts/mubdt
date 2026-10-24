@@ -20,6 +20,9 @@ public struct BotConfig: Codable, Equatable, Sendable {
     public var clickMargin = 3
     /// Seconds standing still before clicking again.
     public var idleBeforeReclick = 1.0
+    /// HP and Mana bars selected by hand, in captured window pixels; used instead of the
+    /// automatic detection when set.
+    public var vitalsAreas: VitalsAreas?
 
     public init() {}
 
@@ -38,6 +41,7 @@ public struct BotConfig: Codable, Equatable, Sendable {
         stuckTimeout = try c.decodeIfPresent(Double.self, forKey: .stuckTimeout) ?? d.stuckTimeout
         clickMargin = try c.decodeIfPresent(Int.self, forKey: .clickMargin) ?? d.clickMargin
         idleBeforeReclick = try c.decodeIfPresent(Double.self, forKey: .idleBeforeReclick) ?? d.idleBeforeReclick
+        vitalsAreas = try c.decodeIfPresent(VitalsAreas.self, forKey: .vitalsAreas)
     }
 }
 

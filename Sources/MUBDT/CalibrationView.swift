@@ -5,10 +5,14 @@ struct CalibrationView: View {
     @ObservedObject var state: AppState
     @State private var target: Target = .minimap
     @State private var dragRect: CGRect?
+    /// A bar dragged before the other one is known.
+    @State private var pendingBars = ManualBarsSelection()
 
     enum Target: String, CaseIterable {
         case minimap = "Minimapa"
         case game = "Área do jogo (15×11 sqm)"
+        case hpBar = "Barra de HP"
+        case manaBar = "Barra de Mana"
     }
 
     var body: some View {
@@ -19,7 +23,7 @@ struct CalibrationView: View {
                     Button("Abrir screenshot…") { state.openCalibrationScreenshot() }
                         .help("Testa a leitura com um screenshot salvo pelo cliente")
                     Button("Salvar diagnóstico") { state.saveDiagnostics() }
-                        .help("Salva a captura, a leitura do minimapa e o log numa pasta")
+                        .help("Salva a captura, a leitura do minimapa e das barras de HP e Mana e o log numa pasta")
                     Spacer()
                     Toggle("Ao vivo", isOn: $state.liveCalibration)
                         .help("Atualiza a captura com os frames do bot enquanto ele roda")
@@ -29,7 +33,7 @@ struct CalibrationView: View {
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                Text("Capture a janela e arraste um retângulo sobre o minimapa — a seleção se encaixa sozinha nas bordas do mapa. Para waypoints de ação, selecione também a área do jogo.")
+                Text("Capture a janela e arraste um retângulo sobre o minimapa — a seleção se encaixa sozinha nas bordas do mapa. Para waypoints de ação, selecione também a área do jogo. Se as barras de HP e Mana não forem encontradas, arraste sobre o interior de cada uma.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 screenshot
@@ -41,6 +45,7 @@ struct CalibrationView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     preview
                     rectEditor
+                    barsSection
                     settings
                     mapSourceSection
                 }
@@ -75,10 +80,7 @@ struct CalibrationView: View {
                     if let r = state.config.gameRect {
                         selection(toView(r), color: .green, title: "Jogo")
                     }
-                    if let vitals = state.calibrationVitals {
-                        selection(pixelsToView(vitals.areas.hp), color: .red, title: "HP")
-                        selection(pixelsToView(vitals.areas.mana), color: .purple, title: "Mana")
-                    }
+                    vitalsOverlay(pixelsToView)
                     if let r = dragRect {
                         Rectangle().stroke(Color.yellow, lineWidth: 2)
                             .frame(width: r.width, height: r.height)
@@ -98,10 +100,11 @@ struct CalibrationView: View {
                             guard let r = dragRect else { return }
                             let a = toPoints(CGPoint(x: r.minX, y: r.minY)), b = toPoints(CGPoint(x: r.maxX, y: r.maxY))
                             let rect = CGRect(x: a.x.rounded(), y: a.y.rounded(), width: (b.x - a.x).rounded(), height: (b.y - a.y).rounded())
-                            if target == .minimap {
-                                state.setMinimapSelection(rect)
-                            } else {
-                                state.config.gameRect = rect
+                            switch target {
+                            case .minimap: state.setMinimapSelection(rect)
+                            case .game: state.config.gameRect = rect
+                            case .hpBar: state.setBarSelection(.hp, rect, pending: &pendingBars)
+                            case .manaBar: state.setBarSelection(.mana, rect, pending: &pendingBars)
                             }
                             dragRect = nil
                         }
@@ -121,6 +124,43 @@ struct CalibrationView: View {
                 Text(title).font(.caption2.bold()).padding(2).background(color).foregroundStyle(.white).offset(y: -16)
             }
             .offset(x: rect.minX, y: rect.minY)
+    }
+
+    // MARK: - HP and Mana bars
+
+    /// The bars in use (manual or detected) and a bar dragged that still waits for the other one.
+    @ViewBuilder
+    private func vitalsOverlay(_ pixelsToView: @escaping (CGRect) -> CGRect) -> some View {
+        let manual = state.config.vitalsAreas
+        let suffix = manual == nil ? "" : " (manual)"
+        if let areas = state.calibrationVitals?.areas ?? manual {
+            selection(pixelsToView(areas.hp), color: .red, title: "HP" + suffix)
+            selection(pixelsToView(areas.mana), color: .purple, title: "Mana" + suffix)
+        }
+        ForEach(VitalsBar.allCases, id: \.self) { bar in
+            if let r = pendingBars.pending(bar) {
+                selection(pixelsToView(r), color: .orange, title: "\(bar.title) (falta a outra barra)")
+            }
+        }
+    }
+
+    private var barsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Barras de HP e Mana").font(.headline)
+            if state.config.vitalsAreas != nil {
+                Text("Usando as áreas selecionadas à mão.")
+                Button("Voltar à detecção automática") {
+                    pendingBars = ManualBarsSelection()
+                    state.clearManualBars()
+                }
+            } else {
+                Text("Detecção automática.")
+                Text("Se a leitura estiver errada, escolha “Barra de HP” ou “Barra de Mana” em “Arrastar define” e arraste sobre o interior da barra, sem a moldura.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     // MARK: - Preview
