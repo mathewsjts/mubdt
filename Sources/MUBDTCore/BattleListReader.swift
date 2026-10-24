@@ -68,6 +68,16 @@ public enum BattleListReader {
         return BattleListReading(entries: entries, area: window.offsetBy(dx: ox, dy: oy))
     }
 
+    /// Whether the "Battle List" header is still at the top of `area`, a Battle List found by its
+    /// header in an earlier frame. Once the window is moved, the area left behind reads as an
+    /// empty list: it has to be found again instead.
+    static func hasHeader(image: CGImage, atTopOf area: CGRect) -> Bool {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let top = CGRect(x: area.minX, y: area.minY, width: area.width, height: CGFloat(Header.rows * 3)).integral.intersection(bounds)
+        guard !top.isNull, let buffer = RGBABuffer(image: image, crop: top, rawColors: true) else { return false }
+        return Header.find(in: buffer) != nil
+    }
+
     /// The HP bar under the name of an entry: a black frame around the fill, which starts at the
     /// left end, and the dark gray empty part.
     struct Bar {

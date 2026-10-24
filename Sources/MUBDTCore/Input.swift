@@ -24,8 +24,12 @@ public enum Input {
         usleep(120_000)
     }
 
-    public static func click(at point: CGPoint, button: MouseButton = .left, restoreCursor: Bool = true) {
-        sequencer.run(clickSteps(at: point, button: button, restoreCursor: restoreCursor))
+    /// - Parameter condition: checked right before the click goes out, after any click or key of
+    ///   another module ahead of it; false skips the click.
+    /// - Returns: false when `condition` failed.
+    @discardableResult
+    public static func click(at point: CGPoint, button: MouseButton = .left, restoreCursor: Bool = true, if condition: () -> Bool = { true }) -> Bool {
+        sequencer.run(clickSteps(at: point, button: button, restoreCursor: restoreCursor), if: condition)
     }
 
     /// Presses a hotkey such as "F5", "r", "ctrl+r" or "shift+F1".

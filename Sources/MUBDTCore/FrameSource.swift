@@ -9,10 +9,10 @@ extension TibiaCapturer: FrameCapturing {}
 
 /// A module that reads frames in a loop, at its own interval.
 public enum FrameReader: Hashable, Sendable {
-    case cavebot, healer
+    case cavebot, healer, targeting
 }
 
-/// Capture source shared by the modules that read the screen (Cavebot, Healer, Calibração).
+/// Capture source shared by the modules that read the screen (Cavebot, Healer, Targeting, Calibração).
 /// A request gets the last frame when it is recent enough, otherwise it triggers a new capture.
 /// Only one capture runs at a time (`TibiaCapturer` keeps mutable state); requests arriving
 /// meanwhile wait for it and reuse its frame when that is recent enough for them.

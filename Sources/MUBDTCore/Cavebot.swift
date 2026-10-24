@@ -80,18 +80,20 @@ public final class Cavebot: @unchecked Sendable {
     public var onLog: (@MainActor (String) -> Void)?
 
     private let frames: FrameSource
-    private let localizer = Localizer()
+    private let mouse: @Sendable (CGPoint, MouseButton, Bool) -> Void
+    private let targetingBusy: @Sendable () -> Bool
     private let lock = NSLock()
     private var script = Script()
     private var config = BotConfig()
     private var pendingHint: Position?
     private var loop: Task<Void, Never>?
     private var generation = 0
+    /// The position found in the last tick, for the Targeting; nil when lost.
+    private var located: Position?
 
     // Loop state, only touched from the loop task.
+    private let tracker: MinimapTracker
     private var mode: Mode = .track
-    private var position: Position?
-    private var lastGlobalSearch = Date.distantPast
     private var lastMove = Date()
     private var index = -1
     private var waypointStarted = Date()
@@ -100,14 +102,30 @@ public final class Cavebot: @unchecked Sendable {
     private var lastAction = Date.distantPast
     private var actionCount = 0
     private var lastLog = ""
-    private var lastTileSize: Double?
 
-    public init(store: MapStore, frames: FrameSource) {
+    /// - Parameters:
+    ///   - mouse: clicks a screen point with a button, putting the cursor back when the `Bool`
+    ///     says so.
+    ///   - targetingBusy: whether the Targeting has work (a fight, loot); while it does, the
+    ///     Cavebot doesn't click and the time doesn't count as stuck.
+    public init(
+        store: MapStore,
+        frames: FrameSource,
+        mouse: @escaping @Sendable (CGPoint, MouseButton, Bool) -> Void = { Input.click(at: $0, button: $1, restoreCursor: $2) },
+        targetingBusy: @escaping @Sendable () -> Bool = { false }
+    ) {
         self.store = store
         self.frames = frames
+        self.mouse = mouse
+        self.targetingBusy = targetingBusy
+        tracker = MinimapTracker(store: store)
     }
 
     public var isRunning: Bool { lock.withLock { loop != nil } }
+
+    /// Where the character was found in the last tick of the running Cavebot (walking or
+    /// tracking); nil when it's lost or stopped.
+    public var currentPosition: Position? { lock.withLock { loop == nil ? nil : located } }
 
     public func update(script: Script) { lock.withLock { self.script = script } }
     public func update(config: BotConfig) { lock.withLock { self.config = config } }
@@ -141,12 +159,8 @@ public final class Cavebot: @unchecked Sendable {
 
     /// Reads and locates one frame without touching the loop state (calibration screen).
     public func analyze(_ frame: CapturedFrame, config: BotConfig, near: Position?) async -> (MinimapGrid?, LocateResult?) {
-        guard let grid = readGrid(frame, config: config) else { return (nil, nil) }
-        if let near, let floor = try? await store.floor(near.z),
-           let local = localizer.locateNear(grid, around: near, radius: 12, floor: floor) {
-            return (grid, local)
-        }
-        return (grid, await globalSearch(grid, preferred: near?.z))
+        guard let grid = tracker.readGrid(frame, config: config) else { return (nil, nil) }
+        return (grid, await tracker.analyze(grid, near: near))
     }
 
     // MARK: - Loop
@@ -163,19 +177,19 @@ public final class Cavebot: @unchecked Sendable {
                 defer { pendingHint = nil }
                 return (self.script, self.config, pendingHint)
             }
-            if let hint { position = hint }
+            if let hint { tracker.position = hint }
             await tick(script: script, config: config)
             let elapsed = Date().timeIntervalSince(started)
             try? await Task.sleep(nanoseconds: UInt64(max(0.02, config.tickInterval - elapsed) * 1_000_000_000))
         }
         guard isCurrent(id) || !isRunning else { return }
         await frames.stopReading(.cavebot)
-        await publish(BotStatus(mode: nil, position: position, message: "Parado"))
+        await publish(BotStatus(mode: nil, position: tracker.position, message: "Parado"))
         await log("Parado")
     }
 
     private func tick(script: Script, config: BotConfig) async {
-        var status = BotStatus(mode: mode, position: position, waypointIndex: max(0, index))
+        var status = BotStatus(mode: mode, position: tracker.position, waypointIndex: max(0, index))
         let frame: CapturedFrame
         do {
             // Another module's recent frame is reused, but never one from the previous tick.
@@ -193,20 +207,22 @@ public final class Cavebot: @unchecked Sendable {
             await publish(status)
             return
         }
-        guard let grid = readGrid(frame, config: config) else {
+        guard let grid = tracker.readGrid(frame, config: config) else {
             status.message = "Não consegui ler o minimapa"
             await publish(status)
             return
         }
         status.grid = grid
 
+        let previous = tracker.position
         guard let fix = await locate(grid) else {
+            lock.withLock { located = nil }
             status.message = "Posição desconhecida"
             await publish(status)
             return
         }
-        if fix.position != position { lastMove = Date() }
-        position = fix.position
+        if fix.position != previous { lastMove = Date() }
+        lock.withLock { located = fix.position }
         status.position = fix.position
         status.score = fix.score
 
@@ -219,47 +235,12 @@ public final class Cavebot: @unchecked Sendable {
         await publish(status)
     }
 
-    private func readGrid(_ frame: CapturedFrame, config: BotConfig) -> MinimapGrid? {
-        guard let rect = config.minimapRect else { return nil }
-        let grid = MinimapReader.read(
-            image: frame.image, crop: frame.pixelRect(forPoints: rect), palette: store.palette,
-            tileSize: config.tileSize, sizeHint: lastTileSize, playerOffset: (config.playerOffsetX, config.playerOffsetY)
-        )
-        lastTileSize = grid?.tileSize
-        return grid
-    }
-
     private func locate(_ grid: MinimapGrid) async -> LocateResult? {
-        if let last = position {
-            // Same floor first, then the floors stairs/ladders/holes lead to.
-            for (dz, radius) in [(0, 12), (-1, 5), (1, 5), (-2, 5), (2, 5)] {
-                let z = last.z + dz
-                guard (0...15).contains(z), let floor = try? await store.floor(z),
-                      let result = localizer.locateNear(grid, around: Position(x: last.x, y: last.y, z: z), radius: radius, floor: floor)
-                else { continue }
-                if dz == 0 || result.score >= 0.9 { return result }
-            }
-        }
-        guard Date().timeIntervalSince(lastGlobalSearch) > 1.5 else { return nil }
-        lastGlobalSearch = Date()
-        let result = await globalSearch(grid, preferred: position?.z)
-        if let result {
+        guard let (result, global) = await tracker.locate(grid) else { return nil }
+        if global {
             await log("Posição encontrada: \(result.position) (\(Int(result.score * 100))%\(result.ambiguous ? ", ambígua" : ""))")
         }
         return result
-    }
-
-    private func globalSearch(_ grid: MinimapGrid, preferred: Int?) async -> LocateResult? {
-        var order = [preferred ?? 7, 7, 8, 6, 9, 5, 10, 4, 11, 3, 12, 13, 14, 15, 2, 1, 0]
-        var seen = Set<Int>()
-        order = order.filter { seen.insert($0).inserted }
-        var best: LocateResult?
-        for z in order {
-            guard let floor = try? await store.floor(z), let result = localizer.locateAnywhere(grid, floor: floor) else { continue }
-            if result.score >= 0.93 && !result.ambiguous { return result }
-            if best == nil || result.score > best!.score { best = result }
-        }
-        return best
     }
 
     // MARK: - Walking
@@ -305,6 +286,17 @@ public final class Cavebot: @unchecked Sendable {
         if isReached(wp, pos: pos, waypoints: waypoints, now: now) {
             advance(script)
             status.message = "Waypoint \(index) alcançado"
+            return
+        }
+
+        // The Tibia's Chase walks during a fight (ADR 0001): no clicks, and the time standing
+        // still fighting doesn't count toward skipping the waypoint. Once free, it clicks again
+        // right away, from wherever the fight left the character.
+        if targetingBusy() {
+            lastMove = now
+            waypointStarted = now
+            lastClickTarget = nil
+            status.message = "Esperando o Targeting"
             return
         }
 
@@ -409,7 +401,7 @@ public final class Cavebot: @unchecked Sendable {
 
         let pixel = grid.pixelCenter(dx: target.x - pos.x, dy: target.y - pos.y)
         if config.activateTibia { Input.activate(pid: frame.pid) }
-        Input.click(at: frame.screenPoint(forPixel: pixel), button: .left, restoreCursor: config.restoreCursor)
+        mouse(frame.screenPoint(forPixel: pixel), .left, config.restoreCursor)
         lastClick = now
         lastClickTarget = target
         status.clickTarget = target
@@ -441,9 +433,9 @@ public final class Cavebot: @unchecked Sendable {
                 return
             }
             usleep(200_000)
-            Input.click(at: point, button: .left, restoreCursor: config.restoreCursor)
+            mouse(point, .left, config.restoreCursor)
         } else {
-            Input.click(at: point, button: config.useButton, restoreCursor: config.restoreCursor)
+            mouse(point, config.useButton, config.restoreCursor)
         }
         lastAction = Date()
         actionCount += 1
