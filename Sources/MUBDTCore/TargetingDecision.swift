@@ -8,8 +8,11 @@ public struct TargetingReading {
     public var battleList: BattleListReading?
     /// Criaturas and the Alvo's sqm in the Área do jogo; nil without the Área do jogo.
     public var creatures: CreatureReading?
-    /// Corpos com loot in the Área do jogo, nearest first (used after the fight, ticket 07).
+    /// Corpos com loot in the Área do jogo, nearest first.
     public var corpses: [SqmOffset]
+    /// The Área do jogo (15×11 sqm) in captured window pixels, where Criaturas and corpses were
+    /// read; needed to click a corpse's sqm. Nil without it.
+    public var gameArea: CGRect?
     /// Harmonia, 0…5; nil when the row wasn't found.
     public var harmony: Int?
     /// Mana as a fraction from 0 to 1 (`VitalsReader`); nil when the bars weren't read.
@@ -19,10 +22,11 @@ public struct TargetingReading {
     /// The floor the character is on, for the A* check; nil when it isn't loaded.
     public var floor: FloorMap?
 
-    public init(battleList: BattleListReading?, creatures: CreatureReading? = nil, corpses: [SqmOffset] = [], harmony: Int? = nil, mana: Double? = nil, position: Position? = nil, floor: FloorMap? = nil) {
+    public init(battleList: BattleListReading?, creatures: CreatureReading? = nil, corpses: [SqmOffset] = [], gameArea: CGRect? = nil, harmony: Int? = nil, mana: Double? = nil, position: Position? = nil, floor: FloorMap? = nil) {
         self.battleList = battleList
         self.creatures = creatures
         self.corpses = corpses
+        self.gameArea = gameArea
         self.harmony = harmony
         self.mana = mana
         self.position = position
@@ -57,6 +61,12 @@ public enum TargetingAction: Equatable, Sendable {
     case turned(TurnDirection, creatures: Int)
     /// Cast a Regra de ataque; `creatures` is the count in its area.
     case cast(AttackRule, creatures: Int)
+    /// Pressed Quick Loot next to the Corpo com loot on `corpse`, or, when nil, because the Alvo died.
+    case quickLoot(corpse: SqmOffset?)
+    /// Clicked the sqm of the Corpo com loot on `corpse` to walk next to it.
+    case walkedToCorpse(SqmOffset)
+    /// Gave up on the Corpo com loot on `corpse`: its ring stayed after every attempt.
+    case gaveUpCorpse(SqmOffset)
 
     public var summary: String {
         switch self {
@@ -65,6 +75,9 @@ public enum TargetingAction: Equatable, Sendable {
         case .stoppedAttack: "Targeting parou de atacar: todas as Criaturas ignoradas"
         case let .turned(direction, creatures): "Targeting virou para o \(direction.label) (\(creatures) Criatura\(creatures == 1 ? "" : "s"))"
         case let .cast(rule, creatures): "Targeting apertou \(rule.hotkey): \(rule.summary) (\(creatures) Criatura\(creatures == 1 ? "" : "s"))"
+        case let .quickLoot(corpse): "Targeting apertou Quick Loot" + (corpse.map { " no corpo em \($0)" } ?? ": o Alvo morreu")
+        case let .walkedToCorpse(corpse): "Targeting clicou no corpo em \(corpse) para andar até ele"
+        case let .gaveUpCorpse(corpse): "Targeting desistiu do corpo em \(corpse)"
         }
     }
 }
@@ -80,6 +93,8 @@ public struct TargetingStatus: Equatable, Sendable {
         case noCreatures
         /// Every entry of the Battle List is a Criatura ignorada.
         case allIgnored
+        /// The fight is over and a Corpo com loot is pending.
+        case looting
         /// Read, but keys and clicks would go to another app.
         case outOfFocus
         case battleListNotFound
@@ -91,6 +106,7 @@ public struct TargetingStatus: Equatable, Sendable {
             case .choosing: "Escolhendo Alvo"
             case .noCreatures: "Sem Criaturas"
             case .allIgnored: "Todas as Criaturas ignoradas"
+            case .looting: "Pegando loot"
             case .outOfFocus: "Tibia fora de foco"
             case .battleListNotFound: "Battle List não encontrada"
             case .off: "Desligado"
@@ -148,10 +164,16 @@ public struct TargetingDecision {
     /// Side the character was turned to in the previous step, and in this one.
     private var facing: TurnDirection?
     private var turned: TurnDirection?
+    /// Last press of Quick Loot, and last click to walk to a corpse.
+    private var lastQuickLoot: Date?
+    private var lastWalk: Date?
+    /// What was tried on each Corpo com loot, and the corpses given up on.
+    private var corpseTries: [Place: CorpseTries] = [:]
+    private var givenUpCorpses: Set<Place> = []
 
-    /// Where a Criatura was: a sqm of the map when the character was located, else a sqm of the
-    /// screen relative to the character.
-    enum Place: Equatable {
+    /// Where a Criatura or a corpse was: a sqm of the map when the character was located, else a
+    /// sqm of the screen relative to the character.
+    enum Place: Hashable {
         case map(Position)
         case screen(SqmOffset)
 
@@ -183,8 +205,21 @@ public struct TargetingDecision {
         var pathChecked = false
     }
 
+    struct CorpseTries {
+        /// Presses of Quick Loot next to the corpse.
+        var presses = 0
+        /// Clicks on the corpse's sqm to walk there.
+        var walks = 0
+    }
+
     /// Seconds to wait for the Alvo marker after clicking an entry.
     static let markWait: TimeInterval = 1
+    /// Highest last HP (0…1) at which an Alvo that left the Battle List counts as dead. A strong
+    /// hit takes a big share of a weak Criatura's HP between two readings, and a Quick Loot with
+    /// nothing around costs nothing, so half is "low".
+    static let deathHp = 0.5
+    /// Seconds to wait after a Quick Loot for the rings to go away before pressing it again.
+    static let lootWait: TimeInterval = 1
 
     /// - Parameters:
     ///   - keyboard: presses a hotkey; false when it couldn't.
@@ -220,7 +255,7 @@ public struct TargetingDecision {
             status.state = .outOfFocus
             status.busy = entries.indices.contains { row in
                 row == alvoRow ? !isIgnoredAlvo(row: row, sqm: alvoSqm, position: reading.position) : !rejectedRows.contains(row)
-            }
+            } || !pendingCorpses(reading, config: config).isEmpty
             return status
         }
 
@@ -246,11 +281,74 @@ public struct TargetingDecision {
             return status
         }
 
+        // The Alvo left the Battle List in the middle of a fight: with its HP low, it died. Its
+        // corpse may lie where one was given up on, so every corpse gets its attempts again.
+        if fight != nil, let lastAlvoHp, lastAlvoHp <= Self.deathHp {
+            corpseTries = [:]
+            givenUpCorpses = []
+            if keyboard(config.quickLootHotkey) {
+                lastQuickLoot = now
+                status.actions.append(.quickLoot(corpse: nil))
+            }
+        }
         fight = nil
-        guard !entries.isEmpty else { return status }
-        attackNextOrStop(entries, config: config, now: now, status: &status)
+        if !entries.isEmpty {
+            attackNextOrStop(entries, config: config, now: now, status: &status)
+            if status.state == .choosing { return status }
+        }
+        loot(reading: reading, config: config, now: now, status: &status)
         return status
     }
+
+    // MARK: - Loot
+
+    /// After the fight, goes to the Corpos com loot within the radius, nearest first.
+    private mutating func loot(reading: TargetingReading, config: TargetingConfig, now: Date, status: inout TargetingStatus) {
+        for corpse in pendingCorpses(reading, config: config) {
+            let place = Place(corpse, position: reading.position)
+            let adjacent = Self.distance(corpse) <= 1
+            var tries = corpseTries[place, default: CorpseTries()]
+            // Quick Loot loots every corpse around and its ring takes a moment to go away; a
+            // click makes the character walk for a moment.
+            let last = adjacent ? lastQuickLoot : lastWalk
+            if let last, now.timeIntervalSince(last) < Self.lootWait {
+                status.state = .looting
+                status.busy = true
+                return
+            }
+            if (adjacent ? tries.presses : tries.walks) >= config.corpseAttempts {
+                givenUpCorpses.insert(place)
+                status.actions.append(.gaveUpCorpse(corpse))
+                continue
+            }
+            status.state = .looting
+            status.busy = true
+            if adjacent, keyboard(config.quickLootHotkey) {
+                lastQuickLoot = now
+                tries.presses += 1
+                status.actions.append(.quickLoot(corpse: corpse))
+            } else if !adjacent, let gameArea = reading.gameArea, mouse(GameGrid(area: gameArea).center(of: corpse)) {
+                lastWalk = now
+                tries.walks += 1
+                status.actions.append(.walkedToCorpse(corpse))
+            }
+            corpseTries[place] = tries
+            return
+        }
+    }
+
+    /// The Corpos com loot still to go to, nearest first: within the radius, not given up on, and
+    /// next to the character or clickable (without the Área do jogo there's no sqm to click).
+    private func pendingCorpses(_ reading: TargetingReading, config: TargetingConfig) -> [SqmOffset] {
+        reading.corpses.filter { corpse in
+            Self.distance(corpse) <= config.corpseRadius
+                && (Self.distance(corpse) <= 1 || reading.gameArea != nil)
+                && !givenUpCorpses.contains(Place(corpse, position: reading.position))
+        }
+    }
+
+    /// Sqm between the character and `sqm`, diagonals counting one.
+    static func distance(_ sqm: SqmOffset) -> Int { max(abs(sqm.dx), abs(sqm.dy)) }
 
     // MARK: - Regras de ataque
 
