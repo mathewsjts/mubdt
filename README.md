@@ -1,0 +1,93 @@
+# MUBDT (macOS)
+
+Cavebot para o cliente oficial do Tibia no Mac. Lê o minimapa por captura de tela (ScreenCaptureKit), descobre a posição do personagem comparando o minimapa com o mapa do mundo e anda clicando no minimapa. Os waypoints são marcados num mapa dentro do próprio app, no estilo do [tibiamaps.io](https://tibiamaps.io/map).
+
+> Usar bots viola as regras da CipSoft e pode dar ban. Use por sua conta e risco, de preferência em servidores que permitem bots.
+
+## Como funciona
+
+1. **Captura**: a cada 200 ms o app captura a janela do Tibia (`com.tibia.client`), mesmo quando outra janela está por cima.
+2. **Leitura do minimapa**: o recorte do minimapa é reduzido a 1 cor de paleta por sqm. O tamanho do sqm em pixels é detectado sozinho, inclusive fracionário e com as bordas suavizadas que o cliente desenha no Retina com zoom. Sqm cobertos por ícones de marcação viram "desconhecidos" e são ignorados. O personagem é a cruz branca; se um ícone a cobrir, vale o centro do minimapa.
+3. **Localização**: a grade é comparada com o mapa do andar. Primeiro procura perto da última posição (±12 sqm) e nos andares vizinhos (escadas). Se não achar, procura no mundo inteiro (~50 ms por andar).
+4. **Caminhada**: um A* nos dados de walkability do mapa escolhe o ponto mais distante da rota que ainda aparece no minimapa, e o bot clica nele.
+
+Mapas: por padrão vêm do [tibia-map-data](https://github.com/tibiamaps/tibia-map-data) (o mesmo mapa completo do tibiamaps.io), baixados uma vez e guardados em `~/Library/Application Support/MUBDT/maps`. Também dá para usar a pasta de minimapa do seu próprio cliente, o que serve para servidores OT.
+
+## Build
+
+Requer macOS 14+ e Xcode / Swift 6.
+
+```sh
+./scripts/build-app.sh      # gera build/MUBDT.app
+open build/MUBDT.app
+```
+
+O macOS liga as permissões à assinatura do app. Com assinatura ad-hoc (o padrão), cada rebuild invalida as permissões: o botão continua ligado em Ajustes, mas não vale mais. Nesse caso, zere e conceda de novo:
+
+```sh
+tccutil reset ScreenCapture com.mathewsjts.mubdt
+tccutil reset Accessibility com.mathewsjts.mubdt
+```
+
+Para evitar isso, assine com um certificado fixo (por exemplo, um autoassinado de Assinatura de Código criado no Acesso às Chaves): `SIGN_IDENTITY="MUBDT Dev" ./scripts/build-app.sh`.
+
+Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
+- **Gravação de Tela**: para ler o minimapa.
+- **Acessibilidade**: para clicar e apertar teclas.
+
+## Uso
+
+1. **Calibração** (aba *Calibração*):
+   - Abra o Tibia e clique em **Capturar janela do Tibia**.
+   - Arraste um retângulo aproximado sobre o minimapa. A seleção se encaixa sozinha nas bordas do mapa. O painel da direita mostra o que foi lido ao lado do mapa na posição encontrada; os dois têm que ficar iguais.
+   - Para waypoints de ação (ladder, corda, pá), escolha *Área do jogo* e selecione a área do jogo (15×11 sqm).
+   - **Abrir screenshot…** permite testar com os screenshots salvos pelo cliente, sem o jogo aberto.
+   - **Salvar diagnóstico** grava a captura, o recorte do minimapa, a leitura, as permissões e o log em `~/Library/Application Support/MUBDT/diagnostics/`.
+2. **Waypoints** (aba *Mapa*):
+   - Clique no mapa para adicionar um waypoint do tipo escolhido na barra lateral.
+   - Arraste um waypoint para movê-lo. Botão direito abre o menu (mudar tipo, remover, "estou aqui", copiar coordenadas).
+   - Arrastar no vazio move o mapa. A roda do mouse ou a pinça dão zoom. `,` e `.` (ou os botões) trocam de andar.
+   - O campo "Ir para" aceita `32416,32150,7` ou um link `https://tibiamaps.io/map#32416,32150,7:1`.
+3. **Rodar**:
+   - **Só rastrear** mostra a posição no mapa sem clicar. Use para conferir a calibração.
+   - **Iniciar cavebot** anda pelos waypoints, começando pelo waypoint selecionado ou pelo mais próximo.
+   - **⌃⌥P** inicia ou para de qualquer lugar.
+
+### Tipos de waypoint
+
+| Tipo | Comportamento |
+|---|---|
+| Andar | Chega a até N sqm do ponto (raio configurável). |
+| Parar no tile | Chega ao sqm exato. |
+| Escada / buraco | Fica em cima da escada, rampa ou buraco. Conta como alcançado quando o andar muda. |
+| Usar (ladder) | Chega ao lado e usa o sqm na tela do jogo (botão direito por padrão). |
+| Hotkey + clique | Aperta a hotkey (ex.: `F5`, `ctrl+r`) e clica no sqm. Serve para corda e pá. |
+
+Se o personagem acabar num andar diferente do esperado, o bot repete a mudança de andar anterior ou pula para o próximo waypoint daquele andar. Se ficar parado por muito tempo (20 s por padrão), pula o waypoint.
+
+Os scripts são JSON e ficam em `~/Library/Application Support/MUBDT/scripts`.
+
+## Estrutura
+
+```
+Sources/MUBDTCore/      lógica sem UI
+  MapStore.swift          mapas por andar (tibiamaps ou minimapa do cliente)
+  MinimapReader.swift     captura → grade de sqm, detecção de escala e da cruz
+  Localizer.swift         casamento grade × mapa (local e global)
+  Pathfinder.swift        A* sobre os custos de caminhada
+  Capture.swift           ScreenCaptureKit
+  Input.swift             cliques e teclas (CGEvent)
+  Cavebot.swift           loop principal
+Sources/MUBDT/          app SwiftUI (mapa, waypoints, calibração)
+Sources/mubdt-cli/      ferramenta de teste offline
+```
+
+Para testar a leitura num screenshot pela linha de comando:
+
+```sh
+swift build -c release --product mubdt-cli
+.build/release/mubdt-cli locate screenshot.png <x> <y> <largura> <altura>   # área do minimapa em pixels
+.build/release/mubdt-cli path 32369,32241,7 32416,32150,7
+```
+
+Use `swift run -c release` em vez do build debug. Em debug, decodificar os mapas é muito lento.

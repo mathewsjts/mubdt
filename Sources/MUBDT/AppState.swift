@@ -1,0 +1,399 @@
+import AppKit
+import Carbon.HIToolbox
+import Combine
+import SwiftUI
+import MUBDTCore
+import UniformTypeIdentifiers
+
+struct LogLine: Identifiable {
+    let id = UUID()
+    let date = Date()
+    let text: String
+}
+
+@MainActor
+final class AppState: ObservableObject {
+    static let supportDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("MUBDT")
+
+    @Published var script: Script {
+        didSet {
+            bot.update(script: script)
+            saveCurrentScript()
+        }
+    }
+    @Published var config: BotConfig {
+        didSet {
+            bot.update(config: config)
+            if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "botConfig") }
+        }
+    }
+    @Published var mapSource: MapSource {
+        didSet {
+            guard mapSource != oldValue else { return }
+            if let data = try? JSONEncoder().encode(mapSource) { UserDefaults.standard.set(data, forKey: "mapSource") }
+            rebuildStore()
+        }
+    }
+
+    @Published var status = BotStatus()
+    @Published var logs: [LogLine] = []
+    @Published var selection: UUID?
+    @Published var newWaypointKind: WaypointKind = .walk
+    @Published var mapLoading: String?
+    @Published var hasScreenPermission = TibiaCapturer.hasScreenRecordingPermission
+    @Published var hasAccessibilityPermission = Input.hasAccessibilityPermission
+    @Published var calibrationFrame: CapturedFrame?
+    @Published var calibrationGrid: MinimapGrid?
+    @Published var calibrationResult: LocateResult?
+    @Published var calibrationMessage = ""
+    /// Refresh the calibration screenshot from the running bot's frames.
+    @Published var liveCalibration = false
+    @Published var scriptURL: URL?
+
+    let map = MapController()
+    private(set) var store: MapStore
+    private(set) var bot: Cavebot
+    private var hotKey: GlobalHotKey?
+
+    init() {
+        let defaults = UserDefaults.standard
+        config = defaults.data(forKey: "botConfig").flatMap { try? JSONDecoder().decode(BotConfig.self, from: $0) } ?? BotConfig()
+        mapSource = defaults.data(forKey: "mapSource").flatMap { try? JSONDecoder().decode(MapSource.self, from: $0) } ?? .tibiaMaps
+        script = (try? Data(contentsOf: Self.supportDirectory.appendingPathComponent("current-script.json")))
+            .flatMap { try? JSONDecoder().decode(Script.self, from: $0) } ?? Script()
+        store = MapStore(source: .tibiaMaps, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
+        bot = Cavebot(store: store)
+        rebuildStore()
+        installHotkey()
+    }
+
+    // MARK: - Maps
+
+    private func rebuildStore() {
+        bot.stop()
+        store = MapStore(source: mapSource, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
+        bot = Cavebot(store: store)
+        bot.update(script: script)
+        bot.update(config: config)
+        bot.onStatus = { [weak self] status in self?.receive(status) }
+        bot.onLog = { [weak self] text in self?.log(text) }
+        map.store = store
+        loadFloor(map.floor)
+        Task { [store] in
+            // Warm up the floors used most so floor changes and global searches are instant.
+            for z in [7, 8, 6, 9, 5, 10, 11, 4, 12, 3, 13, 14, 15, 2, 1, 0] { _ = try? await store.floor(z) }
+        }
+    }
+
+    func loadFloor(_ z: Int) {
+        guard store.cached(z) == nil else {
+            map.redraw()
+            return
+        }
+        mapLoading = "Carregando andar \(z)…"
+        Task { [store] in
+            do {
+                _ = try await store.floor(z)
+                if store === self.store { mapLoading = nil }
+            } catch {
+                mapLoading = error.localizedDescription
+                log(error.localizedDescription)
+            }
+            map.redraw()
+        }
+    }
+
+    func clearMapCache() {
+        try? store.clearDownloadCache()
+        rebuildStore()
+    }
+
+    // MARK: - Bot
+
+    var isRunning: Bool { status.mode != nil }
+
+    func startWalking() {
+        refreshPermissions()
+        guard hasAccessibilityPermission else {
+            Input.requestAccessibilityPermission()
+            log("Conceda a permissão de Acessibilidade para o bot clicar")
+            return
+        }
+        let start = selection.flatMap { id in script.waypoints.firstIndex { $0.id == id } }
+        bot.start(mode: .walk, startIndex: start)
+        status.mode = .walk
+    }
+
+    func startTracking() {
+        refreshPermissions()
+        bot.start(mode: .track, startIndex: nil)
+        status.mode = .track
+    }
+
+    func stop() {
+        bot.stop()
+        status.mode = nil
+    }
+
+    /// Tells the tracker where the player is (from the map's context menu).
+    func setPlayerPosition(_ p: Position) {
+        bot.hint(p)
+        log("Posição definida manualmente: \(p)")
+    }
+
+    private func receive(_ new: BotStatus) {
+        var new = new
+        if new.frame != nil && calibrationFrame != nil && liveCalibration {
+            calibrationFrame = new.frame
+            calibrationGrid = new.grid
+        }
+        new.frame = nil
+        if map.follow, let p = new.position, p != status.position {
+            map.goTo(p, zoom: nil)
+        }
+        if new.mode == nil && status.mode != nil && bot.isRunning { new.mode = status.mode }
+        status = new
+        map.redraw()
+    }
+
+    func log(_ text: String) {
+        logs.append(LogLine(text: text))
+        if logs.count > 500 { logs.removeFirst(logs.count - 500) }
+    }
+
+    func refreshPermissions() {
+        hasScreenPermission = TibiaCapturer.hasScreenRecordingPermission
+        hasAccessibilityPermission = Input.hasAccessibilityPermission
+    }
+
+    /// ⌃⌥P stops the bot (walking or tracking) or starts walking, even while Tibia is focused.
+    private func installHotkey() {
+        hotKey = GlobalHotKey(keyCode: kVK_ANSI_P, modifiers: controlKey | optionKey) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.isRunning {
+                    self.stop()
+                    self.log("Atalho ⌃⌥P: bot parado")
+                } else {
+                    self.log("Atalho ⌃⌥P: iniciando cavebot")
+                    self.startWalking()
+                }
+            }
+        }
+        if hotKey == nil { log("Não consegui registrar o atalho ⌃⌥P (outro app já usa?)") }
+    }
+
+    // MARK: - Calibration
+
+    func captureForCalibration() {
+        refreshPermissions()
+        if !hasScreenPermission { TibiaCapturer.requestScreenRecordingPermission() }
+        Task {
+            do {
+                calibrationFrame = try await bot.captureOnce()
+                calibrationMessage = ""
+                analyzeCalibration()
+            } catch {
+                calibrationMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Uses a saved screenshot (e.g. the client's own screenshots folder) instead of a live capture.
+    func openCalibrationScreenshot() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.directoryURL = URL(fileURLWithPath: MapSource.defaultClientMinimapPath)
+            .deletingLastPathComponent().appendingPathComponent("screenshots")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        loadCalibrationScreenshot(url)
+    }
+
+    func loadCalibrationScreenshot(_ url: URL) {
+        guard let image = loadCGImage(url: url) else {
+            calibrationMessage = "Não consegui abrir \(url.lastPathComponent)"
+            return
+        }
+        // The client saves screenshots at 1 pixel per point.
+        calibrationFrame = CapturedFrame(image: image, windowFrame: CGRect(x: 0, y: 0, width: image.width, height: image.height), scale: 1, pid: 0)
+        analyzeCalibration()
+    }
+
+    /// Sets the minimap area from a rough selection (window points), snapped to the map's borders.
+    func setMinimapSelection(_ rough: CGRect) {
+        guard let frame = calibrationFrame else { return }
+        if let snapped = MinimapReader.snapToMinimap(image: frame.image, around: frame.pixelRect(forPoints: rough), palette: store.palette) {
+            let points = CGRect(x: snapped.minX / frame.scale, y: snapped.minY / frame.scale, width: snapped.width / frame.scale, height: snapped.height / frame.scale)
+            config.minimapRect = points
+            log("Minimapa encaixado em \(Int(points.minX)), \(Int(points.minY)), \(Int(points.width))×\(Int(points.height)) pt")
+        } else {
+            config.minimapRect = rough
+            log("Não consegui encaixar a seleção nas bordas do minimapa; usando a seleção como está")
+        }
+        analyzeCalibration()
+    }
+
+    func analyzeCalibration() {
+        guard let frame = calibrationFrame else { return }
+        guard config.minimapRect != nil else {
+            calibrationMessage = "Arraste um retângulo sobre o minimapa"
+            return
+        }
+        calibrationMessage = "Analisando…"
+        Task {
+            let (grid, result) = await bot.analyze(frame, config: config, near: status.position)
+            calibrationGrid = grid
+            calibrationResult = result
+            if let grid {
+                let where_ = result.map { "posição \($0.position) — \(Int($0.score * 100))% de acerto\($0.ambiguous ? " (ambígua)" : "")" } ?? "posição não encontrada"
+                calibrationMessage = "Tile de \(String(format: "%.1f", grid.tileSize))px, grade \(grid.cols)×\(grid.rows), \(where_)"
+                if let result {
+                    bot.hint(result.position)
+                    map.goTo(result.position, zoom: nil)
+                }
+            } else {
+                calibrationMessage = "Não consegui ler o minimapa nessa área"
+            }
+        }
+    }
+
+    /// Saves what the bot sees (capture, minimap crop, reading, permissions, log) to a folder for troubleshooting.
+    func saveDiagnostics() {
+        refreshPermissions()
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let dir = Self.supportDirectory.appendingPathComponent("diagnostics/\(formatter.string(from: Date()))")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        Task {
+            var lines = [
+                "screenRecording: \(hasScreenPermission)",
+                "accessibility: \(hasAccessibilityPermission)",
+                "config: \(String(data: (try? JSONEncoder().encode(config)) ?? Data(), encoding: .utf8) ?? "")",
+                "status: mode=\(String(describing: status.mode)) pos=\(status.position?.description ?? "nil") score=\(status.score) msg=\(status.message)",
+                "lastClickTarget: \(status.clickTarget?.description ?? "nil")",
+            ]
+            do {
+                let frame = try await bot.captureOnce()
+                lines.append("frame: image=\(frame.image.width)x\(frame.image.height) windowFrame=\(frame.windowFrame) scale=\(frame.scale) pid=\(frame.pid)")
+                try? writePNG(frame.image, to: dir.appendingPathComponent("window.png"))
+                for (name, rect) in [("minimap", config.minimapRect), ("game", config.gameRect)] {
+                    guard let rect, let crop = frame.image.cropping(to: frame.pixelRect(forPoints: rect.insetBy(dx: -15, dy: -15)).integral) else { continue }
+                    try? writePNG(crop, to: dir.appendingPathComponent("\(name)-com-margem-15pt.png"))
+                }
+                let (grid, result) = await bot.analyze(frame, config: config, near: status.position)
+                if let grid {
+                    lines.append("grid: tile=\(grid.tileSize)px \(grid.cols)x\(grid.rows) player=(\(grid.playerCol),\(grid.playerRow)) origin=\(grid.origin) known=\(grid.knownCount)")
+                    if let image = store.palette.makeImage(indices: grid.tiles, width: grid.cols, height: grid.rows) {
+                        try? writePNG(image, to: dir.appendingPathComponent("minimap-lido.png"))
+                    }
+                } else {
+                    lines.append("grid: nil")
+                }
+                lines.append("locate: \(result.map { "\($0.position) score=\($0.score) n=\($0.compared) ambiguous=\($0.ambiguous)" } ?? "nil")")
+            } catch {
+                lines.append("captureError: \(error.localizedDescription)")
+            }
+            lines.append("--- log")
+            lines += logs.suffix(100).map { "\($0.date) \($0.text)" }
+            try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("info.txt"), atomically: true, encoding: .utf8)
+            log("Diagnóstico salvo em \(dir.path)")
+            NSWorkspace.shared.activateFileViewerSelecting([dir])
+        }
+    }
+
+    // MARK: - Waypoints
+
+    func addWaypoint(at p: Position) {
+        var wp = Waypoint(position: p, kind: newWaypointKind)
+        if wp.kind == .useWith { wp.hotkey = "F1" }
+        if let selection, let i = script.waypoints.firstIndex(where: { $0.id == selection }) {
+            script.waypoints.insert(wp, at: i + 1)
+        } else {
+            script.waypoints.append(wp)
+        }
+        selection = wp.id
+    }
+
+    func moveWaypoint(_ id: UUID, to p: Position) {
+        guard let i = script.waypoints.firstIndex(where: { $0.id == id }), script.waypoints[i].position != p else { return }
+        script.waypoints[i].position = p
+    }
+
+    func deleteWaypoint(_ id: UUID) {
+        guard let i = script.waypoints.firstIndex(where: { $0.id == id }) else { return }
+        script.waypoints.remove(at: i)
+        if selection == id {
+            selection = script.waypoints.indices.contains(i) ? script.waypoints[i].id : script.waypoints.last?.id
+        }
+    }
+
+    func setKind(_ kind: WaypointKind, for id: UUID) {
+        guard let i = script.waypoints.firstIndex(where: { $0.id == id }) else { return }
+        script.waypoints[i].kind = kind
+        if kind == .useWith && script.waypoints[i].hotkey == nil { script.waypoints[i].hotkey = "F1" }
+    }
+
+    func select(_ id: UUID?) {
+        selection = id
+        if let id, let wp = script.waypoints.first(where: { $0.id == id }) {
+            map.follow = false
+            map.goTo(wp.position, zoom: nil)
+        }
+    }
+
+    // MARK: - Files
+
+    private func saveCurrentScript() {
+        try? FileManager.default.createDirectory(at: Self.supportDirectory, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(script) {
+            try? data.write(to: Self.supportDirectory.appendingPathComponent("current-script.json"))
+        }
+    }
+
+    func newScript() {
+        script = Script()
+        scriptURL = nil
+        selection = nil
+    }
+
+    func openScript() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = Self.supportDirectory.appendingPathComponent("scripts")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            script = try JSONDecoder().decode(Script.self, from: Data(contentsOf: url))
+            scriptURL = url
+            selection = nil
+            if let first = script.waypoints.first { map.goTo(first.position, zoom: nil) }
+        } catch {
+            log("Erro ao abrir script: \(error.localizedDescription)")
+        }
+    }
+
+    func saveScript(as: Bool = false) {
+        var url = scriptURL
+        if url == nil || `as` {
+            let dir = Self.supportDirectory.appendingPathComponent("scripts")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.directoryURL = dir
+            panel.nameFieldStringValue = script.name + ".json"
+            guard panel.runModal() == .OK else { return }
+            url = panel.url
+        }
+        guard let url else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(script).write(to: url)
+            scriptURL = url
+            log("Script salvo em \(url.lastPathComponent)")
+        } catch {
+            log("Erro ao salvar: \(error.localizedDescription)")
+        }
+    }
+}

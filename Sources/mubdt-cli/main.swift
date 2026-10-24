@@ -1,0 +1,91 @@
+import Foundation
+import MUBDTCore
+
+// Offline tool to test minimap reading against a screenshot of the Tibia client.
+//   mubdt-cli locate <screenshot.png> <x> <y> <w> <h> [--snap] [--client] [--floor z]
+//   mubdt-cli path <x,y,z> <x,y,z> [--client]
+
+let args = Array(CommandLine.arguments.dropFirst())
+let useClient = args.contains("--client")
+let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MUBDT/maps")
+let store = MapStore(source: useClient ? .clientMinimap(path: MapSource.defaultClientMinimapPath) : .tibiaMaps, cacheDirectory: cache)
+
+func option(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    return args[i + 1]
+}
+
+func run() async throws {
+    switch args.first {
+    case "locate":
+        guard args.count >= 6, let image = loadCGImage(url: URL(fileURLWithPath: args[1])),
+              let x = Double(args[2]), let y = Double(args[3]), let w = Double(args[4]), let h = Double(args[5])
+        else { print("uso: locate <img> <x> <y> <w> <h>"); return }
+
+        let floors = option("--floor").flatMap(Int.init).map { [$0] } ?? Array(0...15)
+        var maps: [FloorMap] = []
+        let t0 = Date()
+        for z in floors { maps.append(try await store.floor(z)) }
+        print("mapas carregados em \(String(format: "%.2f", Date().timeIntervalSince(t0)))s, paleta com \(store.palette.colors.count) cores")
+
+        var crop = CGRect(x: x, y: y, width: w, height: h)
+        if args.contains("--snap"), let snapped = MinimapReader.snapToMinimap(image: image, around: crop, palette: store.palette) {
+            print("seleção encaixada: \(snapped)")
+            crop = snapped
+        }
+        guard let grid = MinimapReader.read(image: image, crop: crop, palette: store.palette) else {
+            print("falha ao ler minimapa"); return
+        }
+        print("tile=\(grid.tileSize)px grid=\(grid.cols)x\(grid.rows) jogador=(\(grid.playerCol),\(grid.playerRow)) conhecidos=\(grid.knownCount)")
+        for r in 0..<grid.rows {
+            var line = ""
+            for c in 0..<grid.cols {
+                let t = grid.tile(c, r)
+                if c == grid.playerCol && r == grid.playerRow {
+                    line += "@"
+                } else if t == unknownColor {
+                    line += "."
+                } else {
+                    line += String(UnicodeScalar(UInt8(97 + Int(t) % 26)))
+                }
+            }
+            print(line)
+        }
+
+        let localizer = Localizer()
+        for map in maps {
+            let t = Date()
+            if let result = localizer.locateAnywhere(grid, floor: map) {
+                print("andar \(map.z): \(result.position) score=\(String(format: "%.3f", result.score)) n=\(result.compared) ambiguo=\(result.ambiguous) (\(String(format: "%.2f", Date().timeIntervalSince(t)))s)")
+                if let near = localizer.locateNear(grid, around: result.position.offset(dx: 3, dy: -2), radius: 8, floor: map) {
+                    print("  busca local a partir de +3,-2: \(near.position) score=\(String(format: "%.3f", near.score))")
+                }
+            } else {
+                print("andar \(map.z): nada (\(String(format: "%.2f", Date().timeIntervalSince(t)))s)")
+            }
+        }
+
+    case "path":
+        guard args.count >= 3, let a = Position.parse(args[1])?.position, let b = Position.parse(args[2])?.position else {
+            print("uso: path <x,y,z> <x,y,z>"); return
+        }
+        let map = try await store.floor(a.z)
+        let t = Date()
+        if let path = Pathfinder.findPath(on: map, from: a, to: b) {
+            print("\(path.count) passos em \(String(format: "%.3f", Date().timeIntervalSince(t)))s")
+            print(path.map(\.description).joined(separator: " -> "))
+        } else {
+            print("sem caminho")
+        }
+
+    default:
+        print("comandos: locate, path")
+    }
+}
+
+let done = DispatchSemaphore(value: 0)
+Task {
+    do { try await run() } catch { print("erro: \(error.localizedDescription)") }
+    done.signal()
+}
+done.wait()
