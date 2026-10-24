@@ -206,3 +206,8 @@ private let alwaysMatching = [rule(.hp, below: 101, hotkey: "2", .spell), rule(.
     #expect(decoded.rules.map(\.hotkey) == ["2", "1"])
     #expect(decoded.spellCooldown == 1.5 && decoded.potionCooldown == 0.8 && decoded.interval == 0.2)
 }
+
+@Test func ruleSummaryWritesThresholdsAsTyped() {
+    #expect(rule(.hp, below: 60, minMana: 10, hotkey: "2", .spell).summary == "HP abaixo de 60% com Mana ≥ 10% (Magia)")
+    #expect(rule(.mana, below: 32.5, hotkey: "=", .potion).summary == "Mana abaixo de 32.5% (Poção)")
+}

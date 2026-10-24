@@ -93,8 +93,8 @@ func run() async throws {
         guard let reading = VitalsReader.read(image: image, areas: areas) else {
             print("barras não encontradas"); return
         }
-        print("HP \(String(format: "%.1f", reading.hp * 100))% área=\(reading.areas.hp)")
-        print("Mana \(String(format: "%.1f", reading.mana * 100))% área=\(reading.areas.mana)")
+        print("HP \(Percent.text(reading.hp)) área=\(reading.areas.hp)")
+        print("Mana \(Percent.text(reading.mana)) área=\(reading.areas.mana)")
         print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
 
     default:

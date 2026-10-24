@@ -112,7 +112,7 @@ struct HealerView: View {
     }
 
     private static func percent(_ fraction: Double?) -> String {
-        fraction.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
+        fraction.map { Percent.text($0) } ?? "—"
     }
 }
 

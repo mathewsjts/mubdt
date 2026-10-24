@@ -58,6 +58,6 @@ extension AppState {
 extension VitalsReading {
     /// "HP 95.7% · Mana 100.0%"
     var summary: String {
-        "HP \(String(format: "%.1f", hp * 100))% · Mana \(String(format: "%.1f", mana * 100))%"
+        "HP \(Percent.text(hp)) · Mana \(Percent.text(mana))"
     }
 }

@@ -44,13 +44,9 @@ public struct CureRule: Codable, Equatable, Identifiable, Sendable {
 
     /// "HP abaixo de 60% com Mana ≥ 10% (Magia)", for the Log.
     public var summary: String {
-        var text = "\(resource.label) abaixo de \(Self.percent(below))"
-        if let minMana { text += " com Mana ≥ \(Self.percent(minMana))" }
+        var text = "\(resource.label) abaixo de \(Percent.text(below / 100, dropsZeroDecimal: true))"
+        if let minMana { text += " com Mana ≥ \(Percent.text(minMana / 100, dropsZeroDecimal: true))" }
         return text + " (\(channel.label))"
-    }
-
-    private static func percent(_ value: Double) -> String {
-        value == value.rounded() ? "\(Int(value))%" : String(format: "%.1f%%", value)
     }
 
     /// A rule whose hotkey can't be pressed never fires; the UI flags it.

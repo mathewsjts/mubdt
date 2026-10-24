@@ -28,16 +28,12 @@ public struct ManualBarsSelection: Equatable, Sendable {
 public enum VitalsDiagnostics {
     public static func lines(reading: VitalsReading?, manualAreas: VitalsAreas?) -> [String] {
         let source = manualAreas == nil ? "auto" : "manual"
-        let values = reading.map { "hp=\(percent($0.hp)) mana=\(percent($0.mana))" } ?? "nil (barras não encontradas)"
+        let values = reading.map { "hp=\(Percent.text($0.hp)) mana=\(Percent.text($0.mana))" } ?? "nil (barras não encontradas)"
         let areas = reading?.areas ?? manualAreas
         return [
             "vitals: \(values) source=\(source)",
             "vitalsAreas(px): \(areas.map(describe) ?? "nil")",
         ]
-    }
-
-    private static func percent(_ fraction: Double) -> String {
-        String(format: "%.1f%%", fraction * 100)
     }
 
     private static func describe(_ areas: VitalsAreas) -> String {
