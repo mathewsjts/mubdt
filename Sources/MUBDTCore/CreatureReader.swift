@@ -15,6 +15,12 @@ public struct SqmOffset: Hashable, Sendable, CustomStringConvertible {
     public static let character = SqmOffset(dx: 0, dy: 0)
 
     public var description: String { "(\(dx), \(dy))" }
+
+    /// Steps between the two sqm, diagonals counting one (like `Position.chebyshev`); from the
+    /// character, how far away the sqm is.
+    public func chebyshev(to other: SqmOffset) -> Int {
+        max(abs(dx - other.dx), abs(dy - other.dy))
+    }
 }
 
 /// The Área do jogo, 15×11 sqm, in captured window pixels.

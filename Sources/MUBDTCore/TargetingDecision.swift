@@ -183,10 +183,16 @@ public struct TargetingDecision {
 
         /// Same sqm give or take one: a Criatura steps around while it's fought.
         func isNear(_ other: Place) -> Bool {
+            distance(to: other).map { $0 <= 1 } ?? false
+        }
+
+        /// Sqm between two places on the same floor, diagonals counting one; nil when they can't
+        /// be compared (one on the map and the other on screen, or another floor).
+        func distance(to other: Place) -> Int? {
             switch (self, other) {
-            case let (.map(a), .map(b)): a.z == b.z && a.chebyshev(to: b) <= 1
-            case let (.screen(a), .screen(b)): max(abs(a.dx - b.dx), abs(a.dy - b.dy)) <= 1
-            default: false
+            case let (.map(a), .map(b)): a.z == b.z ? a.chebyshev(to: b) : nil
+            case let (.screen(a), .screen(b)): a.chebyshev(to: b)
+            default: nil
             }
         }
     }
@@ -200,8 +206,10 @@ public struct TargetingDecision {
         /// HP of the Alvo at the last reading, and when it last went down.
         var lastHp: Double
         var lastDrop: Date
-        /// Last place the Alvo was seen.
+        /// Last place the Alvo was seen, and where it was in the previous step (nil when it
+        /// wasn't seen then).
         var place: Place?
+        var placeInLastStep: Place?
         var pathChecked = false
         /// The Alvo's row and the size of the Battle List the last time it was marked.
         var row: Int
@@ -214,6 +222,18 @@ public struct TargetingDecision {
         func isStillListed(in entries: [BattleListEntry]) -> Bool {
             entries.count >= entryCount && entries.indices.contains(row)
                 && abs(entries[row].hp - lastHp) <= TargetingDecision.hpNoise
+        }
+
+        /// Whether the marked entry is still this fight's Alvo, when the marker went to another
+        /// Criatura without a step in between (the player clicked it): a Criatura doesn't heal
+        /// much between two readings, nor move more than a sqm or two (the character walks too).
+        /// Rows don't tell: a Battle List sorted by distance or HP reorders during a fight.
+        func isSameAlvo(hp: Double, at place: Place?) -> Bool {
+            if hp > lastHp + TargetingDecision.alvoHeal { return false }
+            if let place, let before = placeInLastStep, let moved = before.distance(to: place), moved > TargetingDecision.alvoStep {
+                return false
+            }
+            return true
         }
     }
 
@@ -234,6 +254,10 @@ public struct TargetingDecision {
     static let lootWait: TimeInterval = 1
     /// HP (0…1) the reading wobbles by: a drop of a point or more counts as damage.
     static let hpNoise = 0.01
+    /// Most HP (0…1) the Alvo gains, and most sqm it moves on screen, between two readings;
+    /// more means another Criatura is marked.
+    static let alvoHeal = 0.05
+    static let alvoStep = 2
 
     /// - Parameters:
     ///   - keyboard: presses a hotkey; false when it couldn't.
@@ -477,11 +501,15 @@ public struct TargetingDecision {
 
     /// Follows the fight with the Alvo; returns why it must be ignored, if it must.
     private mutating func track(_ alvo: BattleListEntry, row: Int, of entries: [BattleListEntry], sqm: SqmOffset?, reading: TargetingReading, noDamageTimeout: TimeInterval, now: Date) -> IgnoreReason? {
+        let place = sqm.map { Place($0, position: reading.position) }
+        // The time without damage counts from the start of the attack on this Alvo.
+        if let current = self.fight, !current.isSameAlvo(hp: alvo.hp, at: place) { self.fight = nil }
         var fight = self.fight ?? Fight(lastHp: alvo.hp, lastDrop: now, row: row, entryCount: entries.count)
         fight.row = row
         fight.entryCount = entries.count
+        fight.placeInLastStep = place
         defer { self.fight = fight }
-        if let sqm { fight.place = Place(sqm, position: reading.position) }
+        if let place { fight.place = place }
         // The A* runs once per fight, as soon as the Alvo's sqm and the character's are known.
         if !fight.pathChecked, let sqm, let position = reading.position, let floor = reading.floor, floor.z == position.z {
             fight.pathChecked = true

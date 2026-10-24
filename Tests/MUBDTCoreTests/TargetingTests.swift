@@ -629,3 +629,34 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     #expect(died.actions == [.quickLoot(corpse: nil), .attacked(row: 0)])
     #expect(input.keys == ["r"])
 }
+
+@Test func anotherAlvoMarkedFarAwayStartsANewFightAndGetsItsOwnPathCheck() {
+    var (targeting, _, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(5)
+    // The player clicked the other Criatura, across the wall: no step without a marked Alvo.
+    let switched = targeting.step(reading: fight([entry(0), entry(1, alvo: true)], alvoSqm: acrossTheWall), tibiaFocused: true, config: config)
+    #expect(switched.actions.first == .ignored(sqm: acrossTheWall, reason: .noPath))
+}
+
+@Test func anotherAlvoMarkedWithMoreHPGetsItsOwnTimeWithoutDamage() {
+    var (targeting, _, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, hp: 30, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(9)
+    // Next to it, a Criatura with full HP is the Alvo now: it can't have healed that much.
+    let neighbour = SqmOffset(dx: reachable.dx, dy: reachable.dy + 1)
+    _ = targeting.step(reading: fight([entry(0, hp: 30), entry(1, alvo: true)], alvoSqm: neighbour), tibiaFocused: true, config: config)
+    clock.advance(9)
+    let status = targeting.step(reading: fight([entry(0, hp: 30), entry(1, alvo: true)], alvoSqm: neighbour), tibiaFocused: true, config: config)
+    #expect(status.message == "Atacando" && status.actions.isEmpty)
+}
+
+@Test func theSameAlvoWalkingAroundKeepsItsFight() {
+    var (targeting, _, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, alvo: true)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(5)
+    _ = targeting.step(reading: fight([entry(0, alvo: true)], alvoSqm: SqmOffset(dx: 2, dy: 1)), tibiaFocused: true, config: config)
+    clock.advance(5)
+    let status = targeting.step(reading: fight([entry(0, alvo: true)], alvoSqm: SqmOffset(dx: 1, dy: 1)), tibiaFocused: true, config: config)
+    #expect(status.actions.first == .ignored(sqm: SqmOffset(dx: 1, dy: 1), reason: .noDamage))
+}
