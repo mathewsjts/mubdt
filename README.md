@@ -23,8 +23,9 @@ Mapas: por padrão vêm do [tibia-map-data](https://github.com/tibiamaps/tibia-m
 Requer macOS 14+ e Xcode / Swift 6.
 
 ```sh
-./scripts/build-app.sh      # gera build/MUBDT.app
-open build/MUBDT.app
+make build      # gera build/MUBDT.app (./scripts/build-app.sh)
+make open       # abre build/MUBDT.app
+make refresh    # fecha o app se estiver aberto, gera e abre de novo
 ```
 
 O macOS liga as permissões à assinatura do app. Com assinatura ad-hoc, cada rebuild invalidaria as permissões: o botão continuaria ligado em Ajustes, mas sem valer mais. Por isso o script assina com um certificado autoassinado “MUBDT Dev”, guardado num keychain próprio (`~/Library/Keychains/mubdt-signing.keychain-db`) criado no primeiro build. Com ele as permissões sobrevivem aos rebuilds. Para usar outra identidade, defina `SIGN_IDENTITY` (`-` para ad-hoc).
