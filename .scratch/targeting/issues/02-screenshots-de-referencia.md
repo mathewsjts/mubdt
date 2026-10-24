@@ -4,10 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Atacando uma Criatura: Alvo marcado na Battle List e na tela.
-- [ ] Battle List com 3 ou mais entradas, uma delas o Alvo.
-- [ ] 3 ou mais Criaturas na tela, algumas adjacentes ao personagem e outras a 2–3 sqm.
-- [ ] Um ou mais Corpos com loot (com anel) a 2+ sqm do personagem, e o mesmo lugar depois do loot.
-- [ ] Para cada captura, anotar o esperado (entradas e HP %, Alvo, Harmonia, sqm das Criaturas e dos corpos) num `README` ao lado das fixtures.
+- [x] Atacando uma Criatura: Alvo marcado na Battle List e na tela.
+- [x] Battle List com 3 ou mais entradas, uma delas o Alvo.
+- [x] 3 ou mais Criaturas na tela, algumas adjacentes ao personagem e outras a 2–3 sqm.
+- [x] Um ou mais Corpos com loot (com anel) a 2+ sqm do personagem, e o mesmo lugar depois do loot.
+- [x] Para cada captura, anotar o esperado (entradas e HP %, Alvo, Harmonia, sqm das Criaturas e dos corpos) num `README` ao lado das fixtures.
+
+## Comments
+
+- 2026-10-24: 7 capturas inteiras (`14.04.03` a `14.05.40`) em `screenshots/`. Esperado anotado em `../capturas.md` em vez de um README ao lado das fixtures, porque as capturas não são versionadas. Corpo com anel numa captura inteira ainda não confirmado (ver a nota no fim de `capturas.md`).

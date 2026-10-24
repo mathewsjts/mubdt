@@ -63,7 +63,7 @@ Vocabulário segue o `GLOSSARY.md` (Targeting, Battle List, Criatura, Alvo, Cria
 - Cada leitor recebe o `CGImage` da janela e, opcionalmente, a área já conhecida; devolve a leitura ou `nil` quando não encontra o que procura. Leem cores cruas, como o `VitalsReader`.
 - `BattleListReader`: encontra a janela pelo cabeçalho "Battle List"; devolve as entradas em ordem, cada uma com o retângulo clicável, o HP % e se está marcada como Alvo; lista vazia é uma leitura válida (diferente de `nil`).
 - `HarmonyReader`: encontra a fileira de 5 pontos perto da barra de experiência; devolve 0…5.
-- `CreatureReader`: na Área do jogo, encontra as barras de HP de criaturas (fora a do personagem, no sqm central) e devolve os sqm relativos ao personagem; marca o sqm do Alvo pelo quadrado desenhado em volta dele.
+- `CreatureReader`: na Área do jogo, encontra as barras de HP de criaturas (fora a do personagem, no sqm central) e devolve os sqm relativos ao personagem; marca o sqm do Alvo pelo quadrado vermelho em volta dele (o quadrado preto é hover e é ignorado).
 - `CorpseReader`: na Área do jogo, devolve os sqm relativos com o anel de Corpo com loot.
 - Detecção automática da Battle List e da Harmonia com fallback de área selecionada à mão (salva na configuração, como `vitalsAreas`). A Área do jogo é obrigatória: sem ela, o Targeting não liga e mostra o motivo.
 
@@ -127,4 +127,4 @@ Vocabulário segue o `GLOSSARY.md` (Targeting, Battle List, Criatura, Alvo, Cria
 
 ## Further Notes
 
-- Fatos medidos nos screenshots de 2026-10-24 (Retina, 2x): Battle List no canto superior direito, cabeçalho "Battle List", entrada com ícone, nome e barra de HP verde; Harmonia em ~(1750…1950, 215…240) da janela 3600×2338; o Alvo na tela aparece com um quadrado escuro em volta do sqm em `13.35.22`, mas a entrada correspondente na Battle List não tem moldura nesse screenshot. Confirmar com uma captura atacando (ticket 02) qual é a marca do Alvo na Battle List.
+- Fatos medidos nos screenshots de 2026-10-24 (Retina, 2x): ver `capturas.md`. O Alvo é marcado em **vermelho** (quadrado em volta do sqm na tela e moldura no ícone da entrada na Battle List); o quadrado **preto** é o hover do mouse e não conta. A Quick Loot saqueia todos os corpos em volta de uma vez ("You looted 3 corpses.").
