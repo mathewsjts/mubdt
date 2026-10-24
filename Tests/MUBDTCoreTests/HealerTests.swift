@@ -26,7 +26,7 @@ private func reading(hp: Double, mana: Double) -> VitalsReading {
     VitalsReading(hp: hp / 100, mana: mana / 100, areas: anyAreas)
 }
 
-private func rule(_ resource: CureRule.Resource, below: Double, minMana: Double? = nil, hotkey: String, _ channel: HealChannel, enabled: Bool = true) -> CureRule {
+private func rule(_ resource: VitalsBar, below: Double, minMana: Double? = nil, hotkey: String, _ channel: HealChannel, enabled: Bool = true) -> CureRule {
     CureRule(enabled: enabled, resource: resource, below: below, minMana: minMana, hotkey: hotkey, channel: channel)
 }
 

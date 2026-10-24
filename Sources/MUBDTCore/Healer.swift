@@ -10,15 +10,9 @@ public enum HealChannel: String, Codable, CaseIterable, Sendable {
 
 /// "If HP is below 60% and Mana at least 10%, press 2": one entry of the Healer's ordered list.
 public struct CureRule: Codable, Equatable, Identifiable, Sendable {
-    public enum Resource: String, Codable, CaseIterable, Sendable {
-        case hp, mana
-
-        public var label: String { self == .hp ? "HP" : "Mana" }
-    }
-
     public var id = UUID()
     public var enabled = true
-    public var resource: Resource = .hp
+    public var resource: VitalsBar = .hp
     /// Percent (0–100): the rule matches while the resource is strictly below it.
     public var below = 50.0
     /// Percent (0–100) of Mana the rule needs, if any.
@@ -27,7 +21,7 @@ public struct CureRule: Codable, Equatable, Identifiable, Sendable {
     public var hotkey = "1"
     public var channel: HealChannel = .spell
 
-    public init(enabled: Bool = true, resource: Resource = .hp, below: Double = 50, minMana: Double? = nil, hotkey: String = "1", channel: HealChannel = .spell) {
+    public init(enabled: Bool = true, resource: VitalsBar = .hp, below: Double = 50, minMana: Double? = nil, hotkey: String = "1", channel: HealChannel = .spell) {
         self.enabled = enabled
         self.resource = resource
         self.below = below
@@ -41,7 +35,7 @@ public struct CureRule: Codable, Equatable, Identifiable, Sendable {
         let d = CureRule()
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? d.id
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
-        resource = try c.decodeIfPresent(Resource.self, forKey: .resource) ?? d.resource
+        resource = try c.decodeIfPresent(VitalsBar.self, forKey: .resource) ?? d.resource
         below = try c.decodeIfPresent(Double.self, forKey: .below) ?? d.below
         minMana = try c.decodeIfPresent(Double.self, forKey: .minMana)
         hotkey = try c.decodeIfPresent(String.self, forKey: .hotkey) ?? d.hotkey
@@ -64,7 +58,7 @@ public struct CureRule: Codable, Equatable, Identifiable, Sendable {
 
     /// Whether the rule fires for this reading (cooldowns aside).
     public func matches(_ reading: VitalsReading) -> Bool {
-        let value = (resource == .hp ? reading.hp : reading.mana) * 100
+        let value = reading[resource] * 100
         return enabled && hasValidHotkey && value < below && minMana.map { reading.mana * 100 >= $0 } ?? true
     }
 }

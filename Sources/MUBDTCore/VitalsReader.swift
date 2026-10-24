@@ -1,6 +1,25 @@
 import CoreGraphics
 import Foundation
 
+/// HP or Mana: one of the two bars the Healer reads, and what a Regra de cura watches.
+public enum VitalsBar: String, Codable, CaseIterable, Sendable {
+    case hp, mana
+
+    public var label: String {
+        switch self {
+        case .hp: "HP"
+        case .mana: "Mana"
+        }
+    }
+
+    public var other: VitalsBar {
+        switch self {
+        case .hp: .mana
+        case .mana: .hp
+        }
+    }
+}
+
 /// Where the HP and Mana bars are, in captured window pixels: the inside of each bar, between
 /// its frames, where the fill can be drawn.
 public struct VitalsAreas: Codable, Equatable, Sendable {
@@ -10,6 +29,13 @@ public struct VitalsAreas: Codable, Equatable, Sendable {
     public init(hp: CGRect, mana: CGRect) {
         self.hp = hp
         self.mana = mana
+    }
+
+    public subscript(bar: VitalsBar) -> CGRect {
+        switch bar {
+        case .hp: hp
+        case .mana: mana
+        }
     }
 }
 
@@ -24,6 +50,14 @@ public struct VitalsReading: Equatable, Sendable {
         self.hp = hp
         self.mana = mana
         self.areas = areas
+    }
+
+    /// The fraction (0 to 1) read from `bar`.
+    public subscript(bar: VitalsBar) -> Double {
+        switch bar {
+        case .hp: hp
+        case .mana: mana
+        }
     }
 }
 

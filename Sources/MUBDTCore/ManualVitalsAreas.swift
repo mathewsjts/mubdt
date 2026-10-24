@@ -1,33 +1,24 @@
 import CoreGraphics
 import Foundation
 
-/// One of the two bars the Healer reads.
-public enum VitalsBar: String, CaseIterable, Sendable {
-    case hp, mana
-}
-
 /// Builds the HP and Mana areas selected by hand, one dragged bar at a time. A bar dragged
 /// before the other is known (neither selected nor detected) waits here for its pair.
 public struct ManualBarsSelection: Equatable, Sendable {
-    private var hp: CGRect?
-    private var mana: CGRect?
+    private var dragged: [VitalsBar: CGRect] = [:]
 
     public init() {}
 
     /// The bar dragged so far that is still waiting for the other one.
     public func pending(_ bar: VitalsBar) -> CGRect? {
-        bar == .hp ? hp : mana
+        dragged[bar]
     }
 
     /// Records the area dragged over `bar`.
     /// - Parameter current: the areas in use now (manual or detected), which supply the other bar.
     /// - Returns: the complete areas to save, or nil while the other bar is still unknown.
     public mutating func select(_ bar: VitalsBar, _ rect: CGRect, current: VitalsAreas?) -> VitalsAreas? {
-        switch bar {
-        case .hp: hp = rect
-        case .mana: mana = rect
-        }
-        guard let hp = hp ?? current?.hp, let mana = mana ?? current?.mana else { return nil }
+        dragged[bar] = rect
+        guard let hp = dragged[.hp] ?? current?.hp, let mana = dragged[.mana] ?? current?.mana else { return nil }
         self = ManualBarsSelection()
         return VitalsAreas(hp: hp, mana: mana)
     }

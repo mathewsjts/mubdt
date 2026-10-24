@@ -139,7 +139,7 @@ struct CalibrationView: View {
         }
         ForEach(VitalsBar.allCases, id: \.self) { bar in
             if let r = pendingBars.pending(bar) {
-                selection(pixelsToView(r), color: .orange, title: "\(bar.title) (falta a outra barra)")
+                selection(pixelsToView(r), color: .orange, title: "\(bar.label) (falta a outra barra)")
             }
         }
     }

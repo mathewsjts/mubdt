@@ -132,7 +132,7 @@ struct CureRuleRow: View {
                 .labelsHidden()
                 .help("Ativa")
             Picker("Recurso", selection: $rule.resource) {
-                ForEach(CureRule.Resource.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(VitalsBar.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .labelsHidden()
             .frame(width: 80)

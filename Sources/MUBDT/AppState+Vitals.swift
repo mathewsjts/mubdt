@@ -27,11 +27,11 @@ extension AppState {
         guard let frame = calibrationFrame else { return }
         let pixels = frame.pixelRect(forPoints: rough).integral
         guard let areas = pending.select(bar, pixels, current: config.vitalsAreas ?? calibrationVitals?.areas) else {
-            log("Barra de \(bar.title) selecionada; arraste agora sobre a barra de \(bar.other.title)")
+            log("Barra de \(bar.label) selecionada; arraste agora sobre a barra de \(bar.other.label)")
             return
         }
         config.vitalsAreas = areas
-        log("Barra de \(bar.title) selecionada à mão; a detecção automática das barras fica desligada")
+        log("Barra de \(bar.label) selecionada à mão; a detecção automática das barras fica desligada")
     }
 
     /// The HP and Mana part of "Salvar diagnóstico": the reading, the areas used and a crop of the
@@ -60,9 +60,4 @@ extension VitalsReading {
     var summary: String {
         "HP \(String(format: "%.1f", hp * 100))% · Mana \(String(format: "%.1f", mana * 100))%"
     }
-}
-
-extension VitalsBar {
-    var title: String { self == .hp ? "HP" : "Mana" }
-    var other: VitalsBar { self == .hp ? .mana : .hp }
 }
