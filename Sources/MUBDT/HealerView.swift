@@ -19,11 +19,9 @@ struct HealerView: View {
             Text("Em cada leitura, a primeira regra ativa que casa dispara, uma por Canal: uma magia e uma poção podem sair juntas, cada uma respeitando o seu cooldown. Arraste uma regra para mudar a prioridade.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             Label("Hotkeys numéricas (1, 2, …, -, =) só funcionam com o Chat Off: com o chat ligado, o Tibia escreve a tecla no chat.", systemImage: "exclamationmark.bubble")
                 .font(.callout)
                 .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
             rules
         }
         .padding(12)
