@@ -29,10 +29,12 @@ public enum Input {
     }
 
     /// Presses a hotkey such as "F5", "r", "ctrl+r" or "shift+F1".
-    public static func press(_ hotkey: String) -> Bool {
+    /// - Parameter condition: checked right before the key goes out, after any click or key of
+    ///   another module ahead of it; false skips the press.
+    /// - Returns: false when the hotkey is invalid or `condition` failed.
+    public static func press(_ hotkey: String, if condition: () -> Bool = { true }) -> Bool {
         guard let (code, flags) = parseHotkey(hotkey) else { return false }
-        sequencer.run(keySteps(code: code, flags: flags))
-        return true
+        return sequencer.run(keySteps(code: code, flags: flags), if: condition)
     }
 
     /// Shared by every module, so a key from one never lands in the middle of another's click.
@@ -103,8 +105,16 @@ public final class InputSequencer: @unchecked Sendable {
         self.perform = perform
     }
 
-    public func run(_ steps: [InputStep]) {
-        lock.withLock { steps.forEach(perform) }
+    /// - Parameter condition: checked once this sequence's turn comes, right before its first
+    ///   step (e.g. "Tibia is still in front" after waiting for another module's click).
+    /// - Returns: false when `condition` failed and nothing was sent.
+    @discardableResult
+    public func run(_ steps: [InputStep], if condition: () -> Bool = { true }) -> Bool {
+        lock.withLock {
+            guard condition() else { return false }
+            steps.forEach(perform)
+            return true
+        }
     }
 }
 
