@@ -25,6 +25,8 @@ public struct BotConfig: Codable, Equatable, Sendable {
     public var vitalsAreas: VitalsAreas?
     /// Regras de cura and timings of the Healer. Whether the Healer is on is not saved.
     public var healer = HealerConfig()
+    /// Regras de ataque, timings and keys of the Targeting. Whether the Targeting is on is not saved.
+    public var targeting = TargetingConfig()
 
     public init() {}
 
@@ -45,6 +47,7 @@ public struct BotConfig: Codable, Equatable, Sendable {
         idleBeforeReclick = try c.decodeIfPresent(Double.self, forKey: .idleBeforeReclick) ?? d.idleBeforeReclick
         vitalsAreas = try c.decodeIfPresent(VitalsAreas.self, forKey: .vitalsAreas)
         healer = try c.decodeIfPresent(HealerConfig.self, forKey: .healer) ?? d.healer
+        targeting = try c.decodeIfPresent(TargetingConfig.self, forKey: .targeting) ?? d.targeting
     }
 }
 
