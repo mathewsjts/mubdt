@@ -270,7 +270,7 @@ public struct TargetingDecision {
             if isIgnored {
                 rejectedRows.insert(alvoRow)
                 fight = nil
-                attackNextOrStop(entries, config: config, now: now, status: &status)
+                attackNextOrLoot(entries, reading: reading, config: config, now: now, status: &status)
                 return status
             }
             // The Alvo is kept while it's in the Battle List: no switching in the middle of a fight.
@@ -292,12 +292,18 @@ public struct TargetingDecision {
             }
         }
         fight = nil
+        attackNextOrLoot(entries, reading: reading, config: config, now: now, status: &status)
+        return status
+    }
+
+    /// With no Alvo to keep: attacks the next Criatura, or, with none left (every one ignored, or
+    /// an empty Battle List), goes to the Corpos com loot.
+    private mutating func attackNextOrLoot(_ entries: [BattleListEntry], reading: TargetingReading, config: TargetingConfig, now: Date, status: inout TargetingStatus) {
         if !entries.isEmpty {
             attackNextOrStop(entries, config: config, now: now, status: &status)
-            if status.state == .choosing { return status }
+            if status.state == .choosing { return }
         }
         loot(reading: reading, config: config, now: now, status: &status)
-        return status
     }
 
     // MARK: - Loot

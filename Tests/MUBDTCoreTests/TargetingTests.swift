@@ -592,3 +592,20 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     #expect(input.events == ["click 0"])
     #expect(status.message == "Escolhendo Alvo")
 }
+
+@Test func corpsesAreLootedWhenTheMarkedAlvoIsIgnoredAndNoOtherCriaturaIsLeft() {
+    var (targeting, input, clock, config) = makeTargeting()
+    let corpse = SqmOffset(dx: -1, dy: 0)
+    // The Alvo behind the wall is still marked, and a corpse lies next to the character.
+    var reading = fight([entry(0, alvo: true)], alvoSqm: acrossTheWall)
+    reading.corpses = [corpse]
+    reading.gameArea = gameArea
+    let ignored = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    #expect(ignored.actions == [.ignored(sqm: acrossTheWall, reason: .noPath), .stoppedAttack, .quickLoot(corpse: corpse)])
+    #expect(ignored.busy && ignored.message == "Pegando loot")
+    clock.advance(0.2)
+    // Still marked while Tibia handles the stop key: the corpse keeps it busy.
+    let waiting = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    #expect(waiting.busy)
+    #expect(input.keys == ["esc", "r"])
+}
