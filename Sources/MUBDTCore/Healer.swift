@@ -75,8 +75,8 @@ public final class Healer: @unchecked Sendable {
             let interval = max(0.05, config.healer.interval)
             var status: HealerStatus
             do {
-                // Half an interval: a recent frame of the Cavebot is reused, never one from the previous step.
-                let frame = try await frames.frame(maxAge: interval / 2)
+                // A recent frame of the Cavebot is reused, never one from the previous step.
+                let frame = try await frames.frame(for: .healer, every: interval)
                 let reading = read(frame.image, manualAreas: config.vitalsAreas)
                 status = decision.step(reading: reading, tibiaFocused: frontmostPID() == frame.pid, config: config.healer)
             } catch {
@@ -92,6 +92,7 @@ public final class Healer: @unchecked Sendable {
             try? await Task.sleep(nanoseconds: UInt64(max(0.02, pause - elapsed) * 1_000_000_000))
         }
         guard isCurrent(id) || !isRunning else { return }
+        await frames.stopReading(.healer)
         await publish(HealerStatus(message: "Desligado"))
         await log("Healer desligado")
     }

@@ -107,3 +107,29 @@ private let tinyImage: CGImage = {
 
     #expect(frame.pid == 2)
 }
+
+@Test func everyLoopGetsFramesAsRecentAsTheFastestLoopNeeds() async throws {
+    let capturer = FakeCapturer(), clock = FakeClock()
+    let source = FrameSource(capturer: capturer, now: { clock.now })
+
+    _ = try await source.frame(for: .healer, every: 0.1)
+    _ = try await source.frame(for: .cavebot, every: 1)
+    #expect(capturer.count == 1)
+    // Half the Cavebot's interval would allow this frame, but the Healer reads every 0.1 s.
+    clock.advance(0.06)
+    _ = try await source.frame(for: .cavebot, every: 1)
+
+    #expect(capturer.count == 2)
+}
+
+@Test func aStoppedLoopNoLongerMakesFramesFresher() async throws {
+    let capturer = FakeCapturer(), clock = FakeClock()
+    let source = FrameSource(capturer: capturer, now: { clock.now })
+
+    _ = try await source.frame(for: .healer, every: 0.1)
+    await source.stopReading(.healer)
+    clock.advance(0.06)
+    _ = try await source.frame(for: .cavebot, every: 1)
+
+    #expect(capturer.count == 1)
+}

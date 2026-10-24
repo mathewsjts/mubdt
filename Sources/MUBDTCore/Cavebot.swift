@@ -166,6 +166,7 @@ public final class Cavebot: @unchecked Sendable {
             try? await Task.sleep(nanoseconds: UInt64(max(0.02, config.tickInterval - elapsed) * 1_000_000_000))
         }
         guard isCurrent(id) || !isRunning else { return }
+        await frames.stopReading(.cavebot)
         await publish(BotStatus(mode: nil, position: position, message: "Parado"))
         await log("Parado")
     }
@@ -174,8 +175,8 @@ public final class Cavebot: @unchecked Sendable {
         var status = BotStatus(mode: mode, position: position, waypointIndex: max(0, index))
         let frame: CapturedFrame
         do {
-            // Half a tick: another module's recent frame is reused, but never one from the previous tick.
-            frame = try await frames.frame(maxAge: config.tickInterval / 2)
+            // Another module's recent frame is reused, but never one from the previous tick.
+            frame = try await frames.frame(for: .cavebot, every: config.tickInterval)
         } catch {
             status.message = error.localizedDescription
             await publish(status)
