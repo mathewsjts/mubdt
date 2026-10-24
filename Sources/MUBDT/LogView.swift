@@ -84,6 +84,7 @@ extension LogModule {
         switch self {
         case .cavebot: DS.Palette.accentText
         case .healer: DS.Palette.okText
+        case .targeting: DS.Palette.warnText
         case .system: .secondary
         }
     }

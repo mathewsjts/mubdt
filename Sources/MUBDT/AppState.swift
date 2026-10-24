@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 enum LogModule: String, CaseIterable {
     case cavebot = "Cavebot"
     case healer = "Healer"
+    case targeting = "Targeting"
     case system = "Sistema"
 }
 
@@ -56,6 +57,7 @@ final class AppState: ObservableObject {
         didSet {
             bot.update(config: config)
             healer.update(config: config)
+            targeting.update(config: config)
             if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "botConfig") }
             if config.vitalsAreas != oldValue.vitalsAreas { readCalibrationVitals() }
         }
@@ -104,10 +106,15 @@ final class AppState: ObservableObject {
     @Published var ruleFiredAt: [UUID: Date] = [:]
     /// When a Healer frame last refreshed the live calibration (at most every 0.2 s).
     var lastHealerCalibrationFrame = Date.distantPast
+    /// Independent of the Cavebot, which waits while it's busy; always opens off.
+    let targeting: Targeting
+    @Published var targetingStatus = TargetingStatus(state: .off)
+    @Published var targetingOn = false
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?
     private var healerHotKey: GlobalHotKey?
+    private var targetingHotKey: GlobalHotKey?
 
     init() {
         let defaults = UserDefaults.standard
@@ -119,10 +126,13 @@ final class AppState: ObservableObject {
         let frames = FrameSource()
         self.frames = frames
         healer = Healer(frames: frames)
-        bot = Cavebot(store: store, frames: frames)
+        let targeting = Targeting(frames: frames)
+        self.targeting = targeting
+        bot = Cavebot(store: store, frames: frames, targetingBusy: { targeting.isBusy })
         rebuildStore()
         installHotkey()
         setUpHealer()
+        setUpTargeting()
     }
 
     // MARK: - Maps
@@ -130,7 +140,8 @@ final class AppState: ObservableObject {
     private func rebuildStore() {
         bot.stop()
         store = MapStore(source: mapSource, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
-        bot = Cavebot(store: store, frames: frames)
+        bot = Cavebot(store: store, frames: frames, targetingBusy: { [targeting] in targeting.isBusy })
+        targeting.update(map: store, cavebot: bot)
         bot.update(script: script)
         bot.update(config: config)
         bot.onStatus = { [weak self] status in self?.receive(status) }
@@ -225,7 +236,7 @@ final class AppState: ObservableObject {
     }
 
     /// ⌃⌥P stops the bot (walking or tracking) or starts walking; ⌃⌥H turns the Healer on or
-    /// off. Both work even while Tibia is focused.
+    /// off; ⌃⌥T the Targeting. All work even while Tibia is focused.
     private func installHotkey() {
         hotKey = GlobalHotKey(keyCode: kVK_ANSI_P, modifiers: controlKey | optionKey) { [weak self] in
             Task { @MainActor in
@@ -250,6 +261,16 @@ final class AppState: ObservableObject {
             }
         }
         if healerHotKey == nil { log("Não consegui registrar o atalho ⌃⌥H (outro app já usa?)", isError: true) }
+
+        // ⌃⌥T only toggles the Targeting; ⌃⌥P doesn't touch it.
+        targetingHotKey = GlobalHotKey(keyCode: kVK_ANSI_T, modifiers: controlKey | optionKey) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.log(self.targetingOn ? "Atalho ⌃⌥T: desligando Targeting" : "Atalho ⌃⌥T: ligando Targeting", module: .targeting)
+                self.toggleTargeting()
+            }
+        }
+        if targetingHotKey == nil { log("Não consegui registrar o atalho ⌃⌥T (outro app já usa?)", isError: true) }
     }
 
     // MARK: - Calibration

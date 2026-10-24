@@ -66,6 +66,7 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             CavebotControls(state: state)
             HealerToolbarToggle(state: state)
+            TargetingToolbarToggle(state: state)
             if state.module == .cavebot {
                 Button { showInspector.toggle() } label: { Label("Inspetor", systemImage: "sidebar.right") }
                     .help(showInspector ? "Ocultar inspetor" : "Mostrar inspetor")
@@ -148,6 +149,25 @@ struct HealerToolbarToggle: View {
     }
 }
 
+/// Minimal on/off of the Targeting until its tab exists (ticket 09).
+struct TargetingToolbarToggle: View {
+    @ObservedObject var state: AppState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "target")
+                .foregroundStyle(state.targetingOn ? Color.green : .secondary)
+            Text("Targeting")
+            Toggle("Targeting", isOn: state.targetingBinding)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+        }
+        .padding(.horizontal, 6)
+        .help(state.targetingOn ? "Targeting: \(state.targetingStatus.message) (⌃⌥T)" : "Liga e desliga o Targeting (⌃⌥T)")
+    }
+}
+
 /// The sidebar's status panel squeezed into the toolbar when the sidebar is hidden.
 struct CompactStatus: View {
     @ObservedObject var state: AppState
@@ -216,5 +236,11 @@ extension AppState {
     /// On/off of the Healer for toggles: turning it on asks for the permissions it needs.
     var healerBinding: Binding<Bool> {
         Binding(get: { self.healerOn }, set: { $0 ? self.startHealer() : self.stopHealer() })
+    }
+
+    /// On/off of the Targeting for toggles: turning it on asks for the permissions it needs and
+    /// stays off without the Área do jogo.
+    var targetingBinding: Binding<Bool> {
+        Binding(get: { self.targetingOn }, set: { $0 ? self.startTargeting() : self.stopTargeting() })
     }
 }

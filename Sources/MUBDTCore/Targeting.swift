@@ -29,6 +29,8 @@ public final class Targeting: @unchecked Sendable {
     private var loop: Task<Void, Never>?
     private var generation = 0
     private var busy = false
+    private var store: MapStore?
+    private weak var cavebot: Cavebot?
 
     /// - Parameters:
     ///   - keyboard: presses a hotkey on the frontmost app, only if the condition given still
@@ -58,6 +60,16 @@ public final class Targeting: @unchecked Sendable {
     /// Uses `targeting`, the Área do jogo (`gameRect`), `restoreCursor` and the bars selected by
     /// hand (`vitalsAreas`).
     public func update(config: BotConfig) { lock.withLock { self.config = config } }
+
+    /// The map the character is located on (minimap calibration of `config`), and the Cavebot
+    /// whose position is used while it runs. Without a map, the A* check is skipped and the
+    /// Criaturas ignoradas are remembered by sqm of the screen.
+    public func update(map store: MapStore?, cavebot: Cavebot?) {
+        lock.withLock {
+            self.store = store
+            self.cavebot = cavebot
+        }
+    }
 
     /// Starts a new run; a run already going stops reporting and ends at its next check.
     /// - Throws: `TargetingError.noGameArea` without the Área do jogo; nothing starts.
@@ -99,6 +111,8 @@ public final class Targeting: @unchecked Sendable {
         var harmonyArea: CGRect?
         var vitalsAreas: VitalsAreas?
         var searches = Searches()
+        /// Follows the character on the minimap while the Cavebot isn't running.
+        var tracker: MinimapTracker?
     }
 
     /// Searches of the whole window that found nothing, retried once a second rather than at every
@@ -151,7 +165,8 @@ public final class Targeting: @unchecked Sendable {
                 run.lastError = nil
                 window.frame = frame
                 window.restoreCursor = config.restoreCursor
-                let reading = read(frame, config: config, run: &run)
+                var reading = read(frame, config: config, run: &run)
+                (reading.position, reading.floor) = await locate(frame, config: config, run: &run)
                 status = decision.step(reading: reading, tibiaFocused: frontmostPID() == frame.pid, config: config.targeting)
             } catch {
                 // Minimized or closed client: for the player, the Battle List just isn't there.
@@ -195,9 +210,30 @@ public final class Targeting: @unchecked Sendable {
             battleList: readBattleList(image, manualArea: config.targeting.battleListArea, run: &run),
             creatures: game.flatMap { CreatureReader.read(image: image, gameArea: $0) },
             corpses: game.flatMap { CorpseReader.read(image: image, gameArea: $0) } ?? [],
+            gameArea: game,
             harmony: readHarmony(image, manualArea: config.targeting.harmonyArea, run: &run),
             mana: readVitals(image, manualAreas: config.vitalsAreas, run: &run)?.mana
         )
+    }
+
+    /// The character on the map, for the A* check and to remember Criaturas ignoradas and corpses
+    /// by map sqm: the Cavebot's position while it runs, else found here on the minimap the same way.
+    private func locate(_ frame: CapturedFrame, config: BotConfig, run: inout Run) async -> (Position?, FloorMap?) {
+        let (store, cavebot) = lock.withLock { (self.store, self.cavebot) }
+        guard let store else { return (nil, nil) }
+        let position: Position?
+        if let cavebot, cavebot.isRunning {
+            position = cavebot.currentPosition
+            run.tracker = nil
+        } else {
+            if run.tracker?.store !== store { run.tracker = MinimapTracker(store: store) }
+            if let tracker = run.tracker, let grid = tracker.readGrid(frame, config: config) {
+                position = await tracker.locate(grid)?.fix.position
+            } else {
+                position = nil
+            }
+        }
+        return (position, position.flatMap { store.cached($0.z) })
     }
 
     /// The Battle List selected by hand when there is one; otherwise the one found in an earlier

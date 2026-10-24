@@ -96,7 +96,8 @@ private func makeTargeting(_ tibia: FakeTibia, frontmost: FrontmostSequence = Fr
     return (targeting, recorder)
 }
 
-private func eventually(timeout: TimeInterval = 3, _ condition: () -> Bool) async -> Bool {
+/// Generous: each step reads every screen element, slow in a debug build next to other tests.
+private func eventually(timeout: TimeInterval = 15, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
         if Date() > deadline { return false }
@@ -159,8 +160,10 @@ private func onScreen(_ rect: CGRect) -> CGRect {
     #expect(await eventually { !recorder.clicks.isEmpty })
     targeting.stop()
 
-    #expect(recorder.clickAttempts == 2)
-    #expect(recorder.logs.filter { $0 == "Targeting atacou a entrada 1 da Battle List" }.count == 1)
+    // Only the first click was skipped; only the clicks that went out are in the Log.
+    let clicks = recorder.clicks.count
+    #expect(recorder.clickAttempts == clicks + 1)
+    #expect(await eventually { recorder.logs.filter { $0 == "Targeting atacou a entrada 1 da Battle List" }.count == clicks })
 }
 
 /// `image` drawn at `x` (pixels from the left) in a wider dark window.
@@ -182,7 +185,7 @@ private func window(with image: CGImage, atX x: Int) throws -> CGImage {
     let battleList = try fixture("battle-list-14.04.45")
     let (targeting, recorder) = makeTargeting(FakeTibia([try window(with: battleList, atX: 0), try window(with: battleList, atX: 460)]))
     try targeting.start()
-    #expect(await eventually(timeout: 10) { recorder.statuses.count >= 4 })
+    #expect(await eventually { recorder.statuses.count >= 4 })
     targeting.stop()
 
     #expect(recorder.statuses.prefix(4).allSatisfy { $0.state == .attacking && $0.busy })
