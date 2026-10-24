@@ -95,6 +95,11 @@ private func battleList(_ entries: [BattleListEntry]) -> BattleListReading {
     BattleListReading(entries: entries, area: CGRect(x: 2860, y: 110, width: 430, height: 460))
 }
 
+/// A reading of only the Battle List.
+private func onlyTheBattleList(_ entries: [BattleListEntry]) -> TargetingReading {
+    TargetingReading(readout: TargetingReadout(battleList: battleList(entries)))
+}
+
 /// A decision step with fake input and clock, and the rules in priority order.
 private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, FakeInput, FakeClock, TargetingConfig) {
     let input = FakeInput(), clock = FakeClock()
@@ -106,7 +111,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 
 @Test func withoutTheBattleListNothingIsDoneAndItIsNotBusy() {
     var (targeting, input, _, config) = makeTargeting([AttackRule(hotkey: "1")])
-    let reading = TargetingReading(battleList: nil, creatures: CreatureReading(creatures: [SqmOffset(dx: 1, dy: 0)], target: SqmOffset(dx: 1, dy: 0)))
+    let reading = TargetingReading(readout: TargetingReadout(creatures: CreatureReading(creatures: [SqmOffset(dx: 1, dy: 0)], alvo: SqmOffset(dx: 1, dy: 0))))
     let status = targeting.step(reading: reading, tibiaFocused: true, config: config)
     #expect(input.events.isEmpty)
     #expect(status.message == "Battle List não encontrada")
@@ -116,7 +121,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 
 @Test func withoutAnAlvoItClicksTheFirstEntryOfTheBattleList() {
     var (targeting, input, _, config) = makeTargeting()
-    let status = targeting.step(reading: TargetingReading(battleList: battleList([entry(0, hp: 40), entry(1), entry(2)])), tibiaFocused: true, config: config)
+    let status = targeting.step(reading: onlyTheBattleList([entry(0, hp: 40), entry(1), entry(2)]), tibiaFocused: true, config: config)
     #expect(input.events == ["click 0"])
     #expect(status.actions == [.attacked(row: 0)])
     #expect(status.message == "Escolhendo Alvo")
@@ -125,7 +130,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 
 @Test func withTibiaOutOfFocusNothingIsDoneButItStaysBusy() {
     var (targeting, input, _, config) = makeTargeting([AttackRule(hotkey: "1")])
-    let choosing = targeting.step(reading: TargetingReading(battleList: battleList([entry(0), entry(1)])), tibiaFocused: false, config: config)
+    let choosing = targeting.step(reading: onlyTheBattleList([entry(0), entry(1)]), tibiaFocused: false, config: config)
     let attacking = targeting.step(reading: fight([entry(0, hp: 50, alvo: true)], alvoSqm: acrossTheWall, mana: 100), tibiaFocused: false, config: config)
     #expect(input.events.isEmpty)
     #expect(choosing.message == "Tibia fora de foco" && attacking.message == "Tibia fora de foco")
@@ -133,7 +138,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
     #expect(choosing.busy && attacking.busy)
     #expect(attacking.actions.isEmpty)
     #expect(attacking.alvo == entry(0, hp: 50, alvo: true) && attacking.alvoSqm == acrossTheWall)
-    let empty = targeting.step(reading: TargetingReading(battleList: battleList([])), tibiaFocused: false, config: config)
+    let empty = targeting.step(reading: onlyTheBattleList([]), tibiaFocused: false, config: config)
     #expect(!empty.busy)
 }
 
@@ -148,7 +153,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 
 @Test func emptyBattleListIsNotBusy() {
     var (targeting, input, _, config) = makeTargeting([AttackRule(hotkey: "1")])
-    let status = targeting.step(reading: TargetingReading(battleList: battleList([])), tibiaFocused: true, config: config)
+    let status = targeting.step(reading: onlyTheBattleList([]), tibiaFocused: true, config: config)
     #expect(input.events.isEmpty)
     #expect(status.message == "Sem Criaturas")
     #expect(!status.busy)
@@ -156,7 +161,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 
 @Test func aClickIsGivenTimeToMarkTheAlvoBeforeClickingAgain() {
     var (targeting, input, clock, config) = makeTargeting()
-    let unmarked = TargetingReading(battleList: battleList([entry(0), entry(1)]))
+    let unmarked = onlyTheBattleList([entry(0), entry(1)])
     _ = targeting.step(reading: unmarked, tibiaFocused: true, config: config)
     clock.advance(0.2)
     // A second click on the Alvo would stop the attack in Tibia.
@@ -170,7 +175,7 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
 @Test func itDoesNotSwitchTheAlvoInTheMiddleOfAFight() {
     var (targeting, input, _, config) = makeTargeting()
     // The Alvo is the second entry: a new Criatura showed up on top, or the list was re-sorted.
-    let status = targeting.step(reading: TargetingReading(battleList: battleList([entry(0), entry(1, hp: 60, alvo: true)])), tibiaFocused: true, config: config)
+    let status = targeting.step(reading: onlyTheBattleList([entry(0), entry(1, hp: 60, alvo: true)]), tibiaFocused: true, config: config)
     #expect(input.events.isEmpty)
     #expect(status.message == "Atacando")
     #expect(status.alvo == entry(1, hp: 60, alvo: true))
@@ -191,7 +196,7 @@ private let reachable = SqmOffset(dx: 3, dy: 0), acrossTheWall = SqmOffset(dx: 6
 /// A reading with the Alvo marked on screen at `alvoSqm` (when given) and the character located.
 private func fight(_ entries: [BattleListEntry], alvoSqm: SqmOffset?, creatures: [SqmOffset]? = nil, mana: Double? = nil, harmony: Int? = nil, position: Position? = here) -> TargetingReading {
     let onScreen = creatures ?? alvoSqm.map { [$0] } ?? []
-    return TargetingReading(battleList: battleList(entries), creatures: CreatureReading(creatures: onScreen, target: alvoSqm), harmony: harmony, mana: mana.map { $0 / 100 }, position: position, floor: walledFloor)
+    return TargetingReading(readout: TargetingReadout(battleList: battleList(entries), harmony: harmony.map { HarmonyReading(harmony: $0, area: .zero) }, creatures: CreatureReading(creatures: onScreen, alvo: alvoSqm)), mana: mana.map { $0 / 100 }, position: position, floor: walledFloor)
 }
 
 @Test func anAlvoWithoutAPathIsIgnoredAndTheNextEntryIsAttacked() {
@@ -476,7 +481,7 @@ private let gameArea = CGRect(x: 100, y: 50, width: 1500, height: 1100)
 
 /// After the fight: the Battle List as given (empty by default) and the Corpos com loot on screen.
 private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], position: Position? = here) -> TargetingReading {
-    TargetingReading(battleList: battleList(entries), creatures: CreatureReading(creatures: [], target: nil), corpses: sqm, gameArea: gameArea, position: position, floor: walledFloor)
+    TargetingReading(readout: TargetingReadout(battleList: battleList(entries), gameArea: gameArea, creatures: CreatureReading(creatures: [], alvo: nil), corpses: sqm), position: position, floor: walledFloor)
 }
 
 @Test func anAdjacentCorpseOnlyGetsQuickLoot() {
@@ -598,8 +603,8 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     let corpse = SqmOffset(dx: -1, dy: 0)
     // The Alvo behind the wall is still marked, and a corpse lies next to the character.
     var reading = fight([entry(0, alvo: true)], alvoSqm: acrossTheWall)
-    reading.corpses = [corpse]
-    reading.gameArea = gameArea
+    reading.readout.corpses = [corpse]
+    reading.readout.gameArea = gameArea
     let ignored = targeting.step(reading: reading, tibiaFocused: true, config: config)
     #expect(ignored.actions == [.ignored(sqm: acrossTheWall, reason: .noPath), .stoppedAttack, .quickLoot(corpse: corpse)])
     #expect(ignored.busy && ignored.message == "Pegando loot")
@@ -615,7 +620,7 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     _ = targeting.step(reading: fight([entry(0, hp: 30, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
     _ = targeting.step(reading: fight([entry(0, hp: 5, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
     clock.advance(0.2)
-    // Esc, or Tibia lost the target: the entry is still listed with its low HP.
+    // Esc, or Tibia lost the alvo: the entry is still listed with its low HP.
     let unmarked = targeting.step(reading: fight([entry(0, hp: 5), entry(1)], alvoSqm: nil), tibiaFocused: true, config: config)
     #expect(!input.keys.contains("r"))
     #expect(unmarked.actions == [.attacked(row: 0)])

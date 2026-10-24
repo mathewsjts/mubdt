@@ -31,12 +31,12 @@ private func sqm(_ dx: Int, _ dy: Int) -> SqmOffset { SqmOffset(dx: dx, dy: dy) 
     let name = "jogo-13.28.44"
     let reading = try #require(CreatureReader.read(image: try fixture(name), gameArea: gameArea(name)))
     #expect(reading.creatures.isEmpty)
-    #expect(reading.target == nil)
+    #expect(reading.alvo == nil)
 }
 
 /// Criaturas and Alvo measured in each capture (see `.scratch/targeting/capturas.md`), nearest
 /// first.
-private let screenshots: [(name: String, creatures: [SqmOffset], target: SqmOffset?)] = [
+private let screenshots: [(name: String, creatures: [SqmOffset], alvo: SqmOffset?)] = [
     // Footman to the south, halfway into a step to the east, under the black square of the
     // mouse hover: not the Alvo.
     ("jogo-13.35.22", [sqm(0, 1)], nil),
@@ -60,10 +60,10 @@ private let screenshots: [(name: String, creatures: [SqmOffset], target: SqmOffs
 ]
 
 @Test(arguments: screenshots)
-func readsCreaturesInScreenshot(name: String, creatures: [SqmOffset], target: SqmOffset?) throws {
+func readsCreaturesInScreenshot(name: String, creatures: [SqmOffset], alvo: SqmOffset?) throws {
     let reading = try #require(CreatureReader.read(image: try fixture(name), gameArea: gameArea(name)))
     #expect(reading.creatures == creatures)
-    #expect(reading.target == target)
+    #expect(reading.alvo == alvo)
 }
 
 /// "jogo-13.28.44" (no Criatura) with the rows `rows` of the character's bars copied 2 sqm east.

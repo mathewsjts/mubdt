@@ -234,7 +234,7 @@ struct CalibrationView: View {
             if let creatures = readout.creatures {
                 ForEach(creatures.creatures, id: \.self) { sqm in
                     if let r = readout.rect(of: sqm) {
-                        let isAlvo = sqm == creatures.target
+                        let isAlvo = sqm == creatures.alvo
                         marker(pixelsToView(r.insetBy(dx: r.width * 0.08, dy: r.height * 0.08)),
                                color: isAlvo ? .red : .yellow, label: isAlvo ? "Alvo" : nil)
                     }
@@ -327,7 +327,7 @@ struct CalibrationView: View {
 
     /// "3 · Alvo em (1, 0)"
     private func creatureSummary(_ reading: CreatureReading) -> String {
-        "\(reading.creatures.count)" + (reading.target.map { " · Alvo em \($0)" } ?? "")
+        "\(reading.creatures.count)" + (reading.alvo.map { " · Alvo em \($0)" } ?? "")
     }
 
     // MARK: - Inspector

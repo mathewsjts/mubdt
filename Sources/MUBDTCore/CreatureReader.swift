@@ -21,6 +21,11 @@ public struct SqmOffset: Hashable, Sendable, CustomStringConvertible {
     public func chebyshev(to other: SqmOffset) -> Int {
         max(abs(dx - other.dx), abs(dy - other.dy))
     }
+
+    /// Order of the readings: nearest to the character first, then top to bottom, left to right.
+    static func nearestFirst(_ a: SqmOffset, _ b: SqmOffset) -> Bool {
+        (a.chebyshev(to: .character), a.dy, a.dx) < (b.chebyshev(to: .character), b.dy, b.dx)
+    }
 }
 
 /// The Área do jogo, 15×11 sqm, in captured window pixels.
@@ -65,11 +70,11 @@ public struct CreatureReading: Equatable, Sendable {
     /// One per HP bar on screen, nearest first; the character's own bar is left out.
     public var creatures: [SqmOffset]
     /// The Alvo, marked by a red square around it; nil when no Criatura is marked.
-    public var target: SqmOffset?
+    public var alvo: SqmOffset?
 
-    public init(creatures: [SqmOffset], target: SqmOffset?) {
+    public init(creatures: [SqmOffset], alvo: SqmOffset?) {
         self.creatures = creatures
-        self.target = target
+        self.alvo = alvo
     }
 }
 
@@ -98,14 +103,12 @@ public enum CreatureReader {
             let sqm = grid.sqm(at: window(bar.midX + tile / 4, bar.bottom + 0.766 * tile))
             // No Criatura shares the character's sqm.
             guard sqm != .character else { continue }
-            let square = TargetSquare.score(in: buffer, center: (bar.midX, bar.bottom + 0.516 * tile), tile: tile)
+            let square = AlvoSquare.score(in: buffer, center: (bar.midX, bar.bottom + 0.516 * tile), tile: tile)
             found.append((sqm, square))
         }
-        let creatures = found.map(\.sqm).sorted {
-            (max(abs($0.dx), abs($0.dy)), $0.dy, $0.dx) < (max(abs($1.dx), abs($1.dy)), $1.dy, $1.dx)
-        }
-        let target = found.filter { $0.square > 0 }.max { $0.square < $1.square }?.sqm
-        return CreatureReading(creatures: creatures, target: target)
+        let creatures = found.map(\.sqm).sorted(by: SqmOffset.nearestFirst)
+        let alvo = found.filter { $0.square > 0 }.max { $0.square < $1.square }?.sqm
+        return CreatureReading(creatures: creatures, alvo: alvo)
     }
 }
 
@@ -210,7 +213,7 @@ struct HealthBar: Equatable {
 /// The red square the client draws around the Alvo, a sqm wide, centered on the Criatura as drawn
 /// (a quarter of a sqm up and to the left of its sqm). The black square of the mouse hover is
 /// another color and doesn't count. The Criatura and its neighbors cover parts of the square.
-enum TargetSquare {
+enum AlvoSquare {
     /// How much of a red square there is around `center` (buffer pixels): the sum, over the four
     /// sides with at least 40% of their middle in red, of that share. 0 with fewer than three
     /// such sides: an Alvo next to a Criatura shows one or two of its sides around it.

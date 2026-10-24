@@ -160,8 +160,12 @@ final class AppState: ObservableObject {
     private func rebuildStore() {
         bot.stop()
         store = MapStore(source: mapSource, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
-        bot = Cavebot(store: store, frames: frames, targetingBusy: { [targeting] in targeting.isBusy })
-        targeting.update(map: store, cavebot: bot)
+        let bot = Cavebot(store: store, frames: frames, targetingBusy: { [targeting] in targeting.isBusy })
+        self.bot = bot
+        targeting.update(map: store) { [weak bot] in
+            guard let bot, bot.isRunning else { return .notFollowing }
+            return .following(bot.currentPosition)
+        }
         bot.update(script: script)
         bot.update(config: config)
         bot.onStatus = { [weak self] status in self?.receive(status) }

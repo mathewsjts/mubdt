@@ -32,7 +32,15 @@ public final class Targeting: @unchecked Sendable {
     private var generation = 0
     private var busy = false
     private var store: MapStore?
-    private weak var cavebot: Cavebot?
+    private var followedPosition: @Sendable () -> FollowedPosition = { .notFollowing }
+
+    /// The character's position from a module that already follows it on the minimap.
+    public enum FollowedPosition: Sendable {
+        /// Nobody follows it: the Targeting locates the character itself.
+        case notFollowing
+        /// Followed (the Cavebot while it runs): this position, nil while it's lost.
+        case following(Position?)
+    }
 
     /// - Parameters:
     ///   - keyboard: presses a hotkey on the frontmost app, only if the condition given still
@@ -63,13 +71,13 @@ public final class Targeting: @unchecked Sendable {
     /// hand (`vitalsAreas`).
     public func update(config: BotConfig) { lock.withLock { self.config = config } }
 
-    /// The map the character is located on (minimap calibration of `config`), and the Cavebot
-    /// whose position is used while it runs. Without a map, the A* check is skipped and the
-    /// Criaturas ignoradas are remembered by sqm of the screen.
-    public func update(map store: MapStore?, cavebot: Cavebot?) {
+    /// The map the character is located on (minimap calibration of `config`), and where another
+    /// module has it (the Cavebot while it runs), so it isn't located twice. Without a map, the
+    /// A* check is skipped and the Criaturas ignoradas are remembered by sqm of the screen.
+    public func update(map store: MapStore?, followedPosition: @escaping @Sendable () -> FollowedPosition = { .notFollowing }) {
         lock.withLock {
             self.store = store
-            self.cavebot = cavebot
+            self.followedPosition = followedPosition
         }
     }
 
@@ -108,29 +116,36 @@ public final class Targeting: @unchecked Sendable {
         /// Last state and capture error logged, so each is logged once, not at every reading.
         var lastLog = ""
         var lastError: String?
-        /// Areas found in an earlier frame: reading known areas is much cheaper than finding them.
-        var battleListArea: CGRect?
-        var harmonyArea: CGRect?
-        var vitalsAreas: VitalsAreas?
-        var searches = Searches()
-        /// Follows the character on the minimap while the Cavebot isn't running.
+        var battleList = Finder<CGRect, BattleListReading>()
+        var harmony = Finder<CGRect, HarmonyReading>()
+        var vitals = Finder<VitalsAreas, VitalsReading>()
+        /// Follows the character on the minimap while no other module does.
         var tracker: MinimapTracker?
     }
 
-    /// Searches of the whole window that found nothing, retried once a second rather than at every
-    /// reading: they cost about a tenth of a second each, and a Knight never has a Harmonia.
-    struct Searches {
-        enum Target: Hashable { case battleList, harmony, vitals }
+    /// Something found by searching the whole window (the Battle List, the Harmonia, the bars):
+    /// read in the area selected by hand when there is one; else in the area it was found in an
+    /// earlier frame, while it's still there, which is much cheaper than finding it; else
+    /// searched again. A search that finds nothing is retried once a second rather than at every
+    /// reading: it costs about a tenth of a second, and a Knight never has a Harmonia.
+    struct Finder<Area, Reading> {
+        static var retry: TimeInterval { 1 }
+        private var found: Area?
+        private var failedAt: Date?
 
-        static let retry: TimeInterval = 1
-        private var failed: [Target: Date] = [:]
-
-        func shouldSearch(_ target: Target, now: Date = Date()) -> Bool {
-            failed[target].map { now.timeIntervalSince($0) >= Self.retry } ?? true
-        }
-
-        mutating func searched(_ target: Target, found: Bool, now: Date = Date()) {
-            failed[target] = found ? nil : now
+        /// - Parameters:
+        ///   - manual: the area selected by hand.
+        ///   - stillThere: whether what was found is still in its area (the Battle List's header).
+        ///   - area: where a reading was found.
+        ///   - read: reads in an area, or searches the whole window when given nil.
+        mutating func read(manual: Area?, now: Date = Date(), stillThere: (Area) -> Bool = { _ in true }, area: (Reading) -> Area, _ read: (Area?) -> Reading?) -> Reading? {
+            if let manual { return read(manual) }
+            if let found, stillThere(found), let reading = read(found) { return reading }
+            if let failedAt, now.timeIntervalSince(failedAt) < Self.retry { return nil }
+            let reading = read(nil)
+            found = reading.map(area)
+            failedAt = reading == nil ? now : nil
+            return reading
         }
     }
 
@@ -205,28 +220,37 @@ public final class Targeting: @unchecked Sendable {
 
     // MARK: - Reading
 
+    /// Reads the frame as `TargetingReadout.read` does, remembering where the Battle List, the
+    /// Harmonia and the bars were found; the Mana for the Regras de ataque is read like the
+    /// Healer reads it.
     private func read(_ frame: CapturedFrame, config: BotConfig, run: inout Run) -> TargetingReading {
         let image = frame.image
-        // The readers work in captured pixels; the Área do jogo is calibrated in points.
-        let game = config.gameRect.map { frame.pixelRect(forPoints: $0) }
-        return TargetingReading(
-            battleList: readBattleList(image, manualArea: config.targeting.battleListArea, run: &run),
-            creatures: game.flatMap { CreatureReader.read(image: image, gameArea: $0) },
-            corpses: game.flatMap { CorpseReader.read(image: image, gameArea: $0) } ?? [],
-            gameArea: game,
-            harmony: readHarmony(image, manualArea: config.targeting.harmonyArea, run: &run),
-            mana: readVitals(image, manualAreas: config.vitalsAreas, run: &run)?.mana
+        let areas = TargetingAreas(config: config, frame: frame)
+        let readout = TargetingReadout.read(
+            image: image, gameArea: areas.game,
+            battleList: {
+                // Without the header, the area left by a moved window would read as "no
+                // Criaturas" and let the Cavebot walk in the middle of a fight.
+                run.battleList.read(manual: areas.battleList,
+                                    stillThere: { BattleListReader.hasHeader(image: image, atTopOf: $0) },
+                                    area: \.area) { BattleListReader.read(image: image, area: $0) }
+            },
+            harmony: {
+                run.harmony.read(manual: areas.harmony, area: \.area) { HarmonyReader.read(image: image, area: $0) }
+            }
         )
+        let vitals = run.vitals.read(manual: config.vitalsAreas, area: \.areas) { VitalsReader.read(image: image, areas: $0) }
+        return TargetingReading(readout: readout, mana: vitals?.mana)
     }
 
     /// The character on the map, for the A* check and to remember Criaturas ignoradas and corpses
-    /// by map sqm: the Cavebot's position while it runs, else found here on the minimap the same way.
+    /// by map sqm: where the Cavebot has it while it runs, else found here on the minimap the same way.
     private func locate(_ frame: CapturedFrame, config: BotConfig, run: inout Run) async -> (Position?, FloorMap?) {
-        let (store, cavebot) = lock.withLock { (self.store, self.cavebot) }
+        let (store, followed) = lock.withLock { (self.store, self.followedPosition()) }
         guard let store else { return (nil, nil) }
         let position: Position?
-        if let cavebot, cavebot.isRunning {
-            position = cavebot.currentPosition
+        if case let .following(followedPosition) = followed {
+            position = followedPosition
             run.tracker = nil
         } else {
             if run.tracker?.store !== store { run.tracker = MinimapTracker(store: store) }
@@ -237,44 +261,6 @@ public final class Targeting: @unchecked Sendable {
             }
         }
         return (position, position.flatMap { store.cached($0.z) })
-    }
-
-    /// The Battle List selected by hand when there is one; otherwise the one found in an earlier
-    /// frame while its header is still there, else found again in the whole window.
-    private func readBattleList(_ image: CGImage, manualArea: CGRect?, run: inout Run) -> BattleListReading? {
-        if let manualArea { return BattleListReader.read(image: image, area: manualArea) }
-        // Without the header, the area left by a moved window would read as "no Criaturas" and
-        // let the Cavebot walk in the middle of a fight.
-        if let cached = run.battleListArea, BattleListReader.hasHeader(image: image, atTopOf: cached),
-           let reading = BattleListReader.read(image: image, area: cached) {
-            return reading
-        }
-        guard run.searches.shouldSearch(.battleList) else { return nil }
-        let reading = BattleListReader.read(image: image)
-        run.battleListArea = reading?.area
-        run.searches.searched(.battleList, found: reading != nil)
-        return reading
-    }
-
-    private func readHarmony(_ image: CGImage, manualArea: CGRect?, run: inout Run) -> Int? {
-        if let manualArea { return HarmonyReader.read(image: image, area: manualArea)?.harmony }
-        if let cached = run.harmonyArea, let reading = HarmonyReader.read(image: image, area: cached) { return reading.harmony }
-        guard run.searches.shouldSearch(.harmony) else { return nil }
-        let reading = HarmonyReader.read(image: image)
-        run.harmonyArea = reading?.area
-        run.searches.searched(.harmony, found: reading != nil)
-        return reading?.harmony
-    }
-
-    /// The Mana for the Regras de ataque, read like the Healer reads it.
-    private func readVitals(_ image: CGImage, manualAreas: VitalsAreas?, run: inout Run) -> VitalsReading? {
-        if let manualAreas { return VitalsReader.read(image: image, areas: manualAreas) }
-        if let cached = run.vitalsAreas, let reading = VitalsReader.read(image: image, areas: cached) { return reading }
-        guard run.searches.shouldSearch(.vitals) else { return nil }
-        let reading = VitalsReader.read(image: image)
-        run.vitalsAreas = reading?.areas
-        run.searches.searched(.vitals, found: reading != nil)
-        return reading
     }
 
     // MARK: - Reporting

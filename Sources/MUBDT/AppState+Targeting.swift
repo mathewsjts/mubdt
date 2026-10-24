@@ -97,15 +97,13 @@ extension AppState {
         }
         calibrationTargetingReading = true
         let image = frame.image
-        let game = config.gameRect.map { frame.pixelRect(forPoints: $0) }
-        let list = config.targeting.battleListArea, harmony = config.targeting.harmonyArea
+        let areas = TargetingAreas(config: config, frame: frame)
         Task {
             let readout = await Task.detached(priority: .userInitiated) {
-                TargetingReadout.read(image: image, gameArea: game, battleListArea: list, harmonyArea: harmony)
+                TargetingReadout.read(image: image, areas: areas)
             }.value
             calibrationTargetingReading = false
-            if calibrationFrame?.image === image, config.gameRect.map({ frame.pixelRect(forPoints: $0) }) == game,
-               config.targeting.battleListArea == list, config.targeting.harmonyArea == harmony {
+            if calibrationFrame?.image === image, TargetingAreas(config: config, frame: frame) == areas {
                 calibrationTargeting = readout
             }
             if calibrationTargetingStale {
@@ -149,19 +147,18 @@ extension AppState {
     /// Battle List and of the Harmonia.
     func diagnoseTargeting(_ frame: CapturedFrame, in dir: URL) async -> [String] {
         let image = frame.image
-        let game = config.gameRect.map { frame.pixelRect(forPoints: $0) }
-        let list = config.targeting.battleListArea, harmony = config.targeting.harmonyArea
+        let areas = TargetingAreas(config: config, frame: frame)
         let readout = await Task.detached(priority: .userInitiated) {
-            TargetingReadout.read(image: image, gameArea: game, battleListArea: list, harmonyArea: harmony)
+            TargetingReadout.read(image: image, areas: areas)
         }.value
         let crops = [
-            ("battle-list-com-margem-20px.png", readout.battleList?.area ?? list),
-            ("harmonia-com-margem-20px.png", readout.harmony?.area ?? harmony),
+            ("battle-list-com-margem-20px.png", readout.battleList?.area ?? areas.battleList),
+            ("harmonia-com-margem-20px.png", readout.harmony?.area ?? areas.harmony),
         ]
         for (name, area) in crops {
             guard let area, let crop = image.cropping(to: area.insetBy(dx: -20, dy: -20).integral) else { continue }
             try? writePNG(crop, to: dir.appendingPathComponent(name))
         }
-        return TargetingDiagnostics.lines(readout, manualBattleList: list != nil, manualHarmony: harmony != nil)
+        return TargetingDiagnostics.lines(readout, areas: areas)
     }
 }

@@ -17,7 +17,7 @@ public enum CorpseReader {
             .filter { max($0.maxX - $0.minX, $0.maxY - $0.minY) + 1 <= Int(0.2 * tile) }
         return rings(of: dots, tile: tile)
             .map { grid.sqm(at: CGPoint(x: origin.x + $0.x, y: origin.y + $0.y)) }
-            .sorted { (max(abs($0.dx), abs($0.dy)), $0.dy, $0.dx) < (max(abs($1.dx), abs($1.dy)), $1.dy, $1.dx) }
+            .sorted(by: SqmOffset.nearestFirst)
     }
 
     /// Centers of the rings the dots make: dots a few pixels apart, all around an empty middle,

@@ -1,15 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// The Targeting part of "Salvar diagnóstico", to investigate wrong readings: the Battle List
-/// (each entry), the Harmonia, the Área do jogo, the Criaturas and the Corpos com loot.
+/// The Targeting part of "Salvar diagnóstico" and of `mubdt-cli targeting`, to investigate wrong
+/// readings: the Battle List (each entry), the Harmonia, the Área do jogo, the Criaturas and the
+/// Corpos com loot.
 public enum TargetingDiagnostics {
-    /// - Parameters:
-    ///   - manualBattleList: the Battle List was read in an area selected by hand.
-    ///   - manualHarmony: the Harmonia was read in an area selected by hand.
-    public static func lines(_ readout: TargetingReadout, manualBattleList: Bool, manualHarmony: Bool) -> [String] {
+    /// - Parameter areas: where `readout` was read, to tell what was selected by hand.
+    public static func lines(_ readout: TargetingReadout, areas: TargetingAreas) -> [String] {
         var lines: [String] = []
-        let listSource = "source=\(manualBattleList ? "manual" : "auto")"
+        let listSource = "source=\(areas.battleList != nil ? "manual" : "auto")"
         if let list = readout.battleList {
             lines.append("battleList: \(list.entries.count) entradas \(listSource) area(px)=\(describe(list.area))")
             for (i, entry) in list.entries.enumerated() {
@@ -18,7 +17,7 @@ public enum TargetingDiagnostics {
         } else {
             lines.append("battleList: nil (não encontrada) \(listSource)")
         }
-        let harmonySource = "source=\(manualHarmony ? "manual" : "auto")"
+        let harmonySource = "source=\(areas.harmony != nil ? "manual" : "auto")"
         if let harmony = readout.harmony {
             lines.append("harmonia: \(harmony.harmony)/\(HarmonyReader.dots) \(harmonySource) area(px)=\(describe(harmony.area))")
         } else {
@@ -27,7 +26,7 @@ public enum TargetingDiagnostics {
         lines.append("gameArea(px): \(readout.gameArea.map(describe) ?? "nil")")
         if let creatures = readout.creatures {
             let list = creatures.creatures.isEmpty ? "nenhuma" : creatures.creatures.map(\.description).joined(separator: " ")
-            lines.append("criaturas: \(list) alvo=\(creatures.target?.description ?? "nil")")
+            lines.append("criaturas: \(list) alvo=\(creatures.alvo?.description ?? "nil")")
         } else {
             lines.append("criaturas: nil (sem Área do jogo)")
         }

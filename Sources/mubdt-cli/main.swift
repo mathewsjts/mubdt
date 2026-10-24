@@ -106,32 +106,12 @@ func run() async throws {
         guard args.count >= 2, let image = loadCGImage(url: URL(fileURLWithPath: args[1])) else {
             print("uso: targeting <img> [--battle-list x,y,w,h] [--harmonia x,y,w,h] [--game x,y,w,h]"); return
         }
-        var gameArea: CGRect?
-        if let text = option("--game") {
-            let n = text.split(separator: ",").compactMap { Double($0) }
-            guard n.count == 4 else { print("Área do jogo inválida"); return }
-            gameArea = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-        }
-        var harmonyArea: CGRect?
-        if let text = option("--harmonia") {
-            let n = text.split(separator: ",").compactMap { Double($0) }
-            guard n.count == 4 else { print("área da Harmonia inválida"); return }
-            harmonyArea = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-        }
-        var battleListArea: CGRect?
-        if let text = option("--battle-list") {
-            let n = text.split(separator: ",").compactMap { Double($0) }
-            guard n.count == 4 else { print("área da Battle List inválida"); return }
-            battleListArea = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-        }
+        let areas = TargetingAreas(game: try rectOption("--game"), battleList: try rectOption("--battle-list"), harmony: try rectOption("--harmonia"))
         let t = Date()
-        printBattleList(image: image, area: battleListArea)
-        if let harmony = HarmonyReader.read(image: image, area: harmonyArea) {
-            print("Harmonia \(harmony.harmony)/\(HarmonyReader.dots) área=\(harmony.area)")
-        } else {
-            print("Harmonia não encontrada")
-        }
-        printGameArea(image: image, area: gameArea)
+        // The same readout and lines as "Salvar diagnóstico" in the app.
+        let readout = TargetingReadout.read(image: image, areas: areas)
+        TargetingDiagnostics.lines(readout, areas: areas).forEach { print($0) }
+        if areas.game == nil { print("(passe --game x,y,w,h, em pixels do screenshot, para ler as Criaturas e os corpos)") }
         print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
 
     default:
@@ -139,31 +119,16 @@ func run() async throws {
     }
 }
 
-/// The Battle List entries, top first: HP, Alvo and where to click.
-func printBattleList(image: CGImage, area: CGRect?) {
-    guard let reading = BattleListReader.read(image: image, area: area) else {
-        print("Battle List não encontrada"); return
-    }
-    print("Battle List: \(reading.entries.count) entradas área=\(reading.area)")
-    for (i, entry) in reading.entries.enumerated() {
-        print("  \(i + 1). HP \(Percent.text(entry.hp))\(entry.isAlvo ? " Alvo" : "") clique=\(entry.rect)")
-    }
+struct UsageError: LocalizedError {
+    var errorDescription: String?
 }
 
-/// Criaturas, Alvo and Corpos com loot in the Área do jogo, by sqm relative to the character
-/// (x to the east, y to the south).
-func printGameArea(image: CGImage, area: CGRect?) {
-    guard let area else {
-        print("Área do jogo: passe --game x,y,w,h (pixels da captura) para ler Criaturas e corpos"); return
-    }
-    guard let creatures = CreatureReader.read(image: image, gameArea: area),
-          let corpses = CorpseReader.read(image: image, gameArea: area)
-    else {
-        print("Área do jogo fora da imagem"); return
-    }
-    print("Criaturas: \(creatures.creatures.count) \(creatures.creatures.map(\.description).joined(separator: " "))")
-    print("Alvo: \(creatures.target?.description ?? "nenhum")")
-    print("Corpos com loot: \(corpses.count) \(corpses.map(\.description).joined(separator: " "))")
+/// The area given as `--name x,y,w,h`; nil when the option isn't there.
+func rectOption(_ name: String) throws -> CGRect? {
+    guard let text = option(name) else { return nil }
+    let n = text.split(separator: ",").compactMap { Double($0) }
+    guard n.count == 4 else { throw UsageError(errorDescription: "\(name) espera x,y,w,h; recebeu \(text)") }
+    return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
 }
 
 let done = DispatchSemaphore(value: 0)

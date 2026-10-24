@@ -71,6 +71,18 @@ public struct AttackRule: Codable, Equatable, Identifiable, Sendable {
 
     /// A rule whose hotkey can't be pressed never fires; the UI flags it.
     public var hasValidHotkey: Bool { Input.parseHotkey(hotkey) != nil }
+
+    /// Whether the rule fires (cooldowns aside), with an Alvo marked.
+    /// - Parameters:
+    ///   - creatures: Criaturas in the rule's area.
+    ///   - mana: Mana from 0 to 1; nil when it wasn't read, and then a rule that needs it doesn't fire.
+    ///   - harmony: Harmonia 0…5; nil when it wasn't read, likewise.
+    public func matches(creatures: Int, mana: Double?, harmony: Int?) -> Bool {
+        guard enabled, hasValidHotkey, creatures >= minCreatures else { return false }
+        if let minMana, (mana ?? -1) * 100 < minMana { return false }
+        if let minHarmony, (harmony ?? -1) < minHarmony { return false }
+        return true
+    }
 }
 
 /// The four sides the character can face.
@@ -168,9 +180,6 @@ public struct TargetingConfig: Codable, Equatable, Sendable {
     /// Moves rules as a drag in the list does (SwiftUI's `onMove` offsets). The new position is
     /// the new priority.
     public mutating func moveRules(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moved = source.filter(rules.indices.contains).map { rules[$0] }
-        let before = source.filter { $0 < destination }.count
-        for i in source.sorted(by: >) where rules.indices.contains(i) { rules.remove(at: i) }
-        rules.insert(contentsOf: moved, at: min(max(0, destination - before), rules.count))
+        rules.moveElements(fromOffsets: source, toOffset: destination)
     }
 }

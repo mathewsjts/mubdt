@@ -1,8 +1,34 @@
 import CoreGraphics
 import Foundation
 
-/// Everything the Targeting reads in one capture, with where it was read: the Calibração draws it
-/// over the capture and "Salvar diagnóstico" writes it down. All areas are in captured pixels.
+/// Where the Targeting reads, in captured pixels: the Área do jogo, and the Battle List and the
+/// Harmonia when selected by hand.
+public struct TargetingAreas: Equatable, Sendable {
+    /// The Área do jogo (15×11 sqm); nil while it isn't calibrated.
+    public var game: CGRect?
+    /// The Battle List selected by hand; nil to find it in the whole window.
+    public var battleList: CGRect?
+    /// The Harmonia selected by hand; nil to find it in the whole window.
+    public var harmony: CGRect?
+
+    public init(game: CGRect? = nil, battleList: CGRect? = nil, harmony: CGRect? = nil) {
+        self.game = game
+        self.battleList = battleList
+        self.harmony = harmony
+    }
+
+    /// The areas of `config` for `frame`: the Área do jogo is calibrated in window points, the
+    /// areas selected by hand are saved in captured pixels.
+    public init(config: BotConfig, frame: CapturedFrame) {
+        self.init(game: config.gameRect.map { frame.pixelRect(forPoints: $0) },
+                  battleList: config.targeting.battleListArea,
+                  harmony: config.targeting.harmonyArea)
+    }
+}
+
+/// Everything the Targeting reads in one capture, with where it was read: the Targeting decides
+/// on it, the Calibração draws it over the capture, and "Salvar diagnóstico" and `mubdt-cli
+/// targeting` write it down. All areas are in captured pixels.
 public struct TargetingReadout: Equatable, Sendable {
     /// Nil when the Battle List wasn't found.
     public var battleList: BattleListReading?
@@ -23,13 +49,20 @@ public struct TargetingReadout: Equatable, Sendable {
         self.corpses = corpses
     }
 
-    /// Reads the capture the way the Targeting does: the Battle List and the Harmonia in the areas
-    /// selected by hand when there are any, else found in the whole window.
-    /// - Parameter gameArea: the Área do jogo in captured pixels.
-    public static func read(image: CGImage, gameArea: CGRect? = nil, battleListArea: CGRect? = nil, harmonyArea: CGRect? = nil) -> TargetingReadout {
+    /// Reads the capture: the Battle List and the Harmonia in the areas selected by hand when
+    /// there are any, else found in the whole window.
+    public static func read(image: CGImage, areas: TargetingAreas) -> TargetingReadout {
+        read(image: image, gameArea: areas.game,
+             battleList: { BattleListReader.read(image: image, area: areas.battleList) },
+             harmony: { HarmonyReader.read(image: image, area: areas.harmony) })
+    }
+
+    /// Reads the capture with the Battle List and the Harmonia found the caller's way (the
+    /// Targeting remembers where they were in earlier frames).
+    static func read(image: CGImage, gameArea: CGRect?, battleList: () -> BattleListReading?, harmony: () -> HarmonyReading?) -> TargetingReadout {
         TargetingReadout(
-            battleList: BattleListReader.read(image: image, area: battleListArea),
-            harmony: HarmonyReader.read(image: image, area: harmonyArea),
+            battleList: battleList(),
+            harmony: harmony(),
             gameArea: gameArea,
             creatures: gameArea.flatMap { CreatureReader.read(image: image, gameArea: $0) },
             corpses: gameArea.flatMap { CorpseReader.read(image: image, gameArea: $0) }

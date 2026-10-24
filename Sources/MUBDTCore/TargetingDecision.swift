@@ -4,17 +4,8 @@ import Foundation
 /// Everything the Targeting read in one frame. Only the Battle List is required; the rest makes
 /// the decision better when it's there.
 public struct TargetingReading {
-    /// Who exists, in which order, and which entry is the Alvo; nil when the window wasn't found.
-    public var battleList: BattleListReading?
-    /// Criaturas and the Alvo's sqm in the Área do jogo; nil without the Área do jogo.
-    public var creatures: CreatureReading?
-    /// Corpos com loot in the Área do jogo, nearest first.
-    public var corpses: [SqmOffset]
-    /// The Área do jogo (15×11 sqm) in captured window pixels, where Criaturas and corpses were
-    /// read; needed to click a corpse's sqm. Nil without it.
-    public var gameArea: CGRect?
-    /// Harmonia, 0…5; nil when the row wasn't found.
-    public var harmony: Int?
+    /// The Battle List, the Harmonia, and the Criaturas and corpses in the Área do jogo.
+    public var readout: TargetingReadout
     /// Mana as a fraction from 0 to 1 (`VitalsReader`); nil when the bars weren't read.
     public var mana: Double?
     /// The character on the map; nil when the minimap wasn't located.
@@ -22,16 +13,23 @@ public struct TargetingReading {
     /// The floor the character is on, for the A* check; nil when it isn't loaded.
     public var floor: FloorMap?
 
-    public init(battleList: BattleListReading?, creatures: CreatureReading? = nil, corpses: [SqmOffset] = [], gameArea: CGRect? = nil, harmony: Int? = nil, mana: Double? = nil, position: Position? = nil, floor: FloorMap? = nil) {
-        self.battleList = battleList
-        self.creatures = creatures
-        self.corpses = corpses
-        self.gameArea = gameArea
-        self.harmony = harmony
+    public init(readout: TargetingReadout, mana: Double? = nil, position: Position? = nil, floor: FloorMap? = nil) {
+        self.readout = readout
         self.mana = mana
         self.position = position
         self.floor = floor
     }
+
+    /// Who exists, in which order, and which entry is the Alvo; nil when the window wasn't found.
+    var battleList: BattleListReading? { readout.battleList }
+    /// Criaturas and the Alvo's sqm in the Área do jogo; nil without the Área do jogo.
+    var creatures: CreatureReading? { readout.creatures }
+    /// Corpos com loot in the Área do jogo, nearest first.
+    var corpses: [SqmOffset] { readout.corpses ?? [] }
+    /// Where Criaturas and corpses were read; needed to click a corpse's sqm.
+    var gameArea: CGRect? { readout.gameArea }
+    /// Harmonia, 0…5; nil when the row wasn't found.
+    var harmony: Int? { readout.harmony?.harmony }
 }
 
 /// Why a Criatura became a Criatura ignorada.
@@ -148,7 +146,7 @@ public struct TargetingDecision {
     public private(set) var lastAlvoHp: Double?
     /// Last click on the Battle List (or press of the stop key): Tibia needs a moment to mark the
     /// Alvo, and a second click on the Alvo would stop the attack.
-    private var lastTargetInput: Date?
+    private var lastBattleListInput: Date?
     /// The Criaturas ignoradas, until their time is up.
     private var ignored: [Ignored] = []
     /// Rows of the Battle List whose Criatura turned out ignored. The Battle List has no
@@ -252,7 +250,7 @@ public struct TargetingDecision {
         var entryCount: Int
 
         /// Whether the Alvo's entry is still in the Battle List after its marker went away (Esc,
-        /// Tibia lost the target): the list didn't shrink and its row still holds its HP. The
+        /// Tibia dropped the Alvo): the list didn't shrink and its row still holds its HP. The
         /// Battle List has no names, so an entry that left while another came in at its row with
         /// the same HP looks like it stayed.
         func isStillListed(in entries: [BattleListEntry]) -> Bool {
@@ -316,7 +314,7 @@ public struct TargetingDecision {
         forgetExpired(now: now, entryCount: entries.count)
         var status = TargetingStatus(state: .noCreatures, harmony: reading.harmony)
         let alvoRow = entries.firstIndex(where: \.isAlvo)
-        let alvoSqm = reading.creatures?.target
+        let alvoSqm = reading.creatures?.alvo
         if let alvoRow {
             status.alvo = entries[alvoRow]
             status.alvoSqm = alvoSqm
@@ -388,7 +386,7 @@ public struct TargetingDecision {
     private mutating func loot(reading: TargetingReading, config: TargetingConfig, now: Date, status: inout TargetingStatus) {
         for corpse in pendingCorpses(reading, config: config) {
             let place = Place(corpse, position: reading.position)
-            let adjacent = Self.distance(corpse) <= 1
+            let adjacent = corpse.chebyshev(to: .character) <= 1
             var tries = corpseTries[place, default: CorpseTries()]
             // Quick Loot loots every corpse around and its ring takes a moment to go away; a
             // click makes the character walk for a moment.
@@ -423,14 +421,11 @@ public struct TargetingDecision {
     /// next to the character or clickable (without the Área do jogo there's no sqm to click).
     private func pendingCorpses(_ reading: TargetingReading, config: TargetingConfig) -> [SqmOffset] {
         reading.corpses.filter { corpse in
-            Self.distance(corpse) <= config.corpseRadius
-                && (Self.distance(corpse) <= 1 || reading.gameArea != nil)
+            corpse.chebyshev(to: .character) <= config.corpseRadius
+                && (corpse.chebyshev(to: .character) <= 1 || reading.gameArea != nil)
                 && !givenUpCorpses.contains(Place(corpse, position: reading.position))
         }
     }
-
-    /// Sqm between the character and `sqm`, diagonals counting one.
-    static func distance(_ sqm: SqmOffset) -> Int { max(abs(sqm.dx), abs(sqm.dy)) }
 
     // MARK: - Regras de ataque
 
@@ -439,10 +434,12 @@ public struct TargetingDecision {
     private mutating func castAttackRule(reading: TargetingReading, config: TargetingConfig, now: Date, status: inout TargetingStatus) {
         if let lastAttack, now.timeIntervalSince(lastAttack) < config.attackCooldown { return }
         let creatures = reading.creatures?.creatures ?? []
-        let side = Self.bestSide(creatures: creatures, alvo: reading.creatures?.target)
+        let side = Self.bestSide(creatures: creatures, alvo: reading.creatures?.alvo)
         for rule in config.rules {
             let count = rule.area == .direcional ? side.creatures : Self.count(rule.area, creatures: creatures)
-            guard matches(rule, count: count, reading: reading, now: now) else { continue }
+            guard rule.matches(creatures: count, mana: reading.mana, harmony: reading.harmony),
+                  lastCast[rule.id].map({ now.timeIntervalSince($0) >= rule.cooldown }) ?? true
+            else { continue }
             // Which way the character faces isn't read: it's turned right before each wave, and
             // the wave goes out in the next step.
             if rule.area == .direcional, facing != side.direction {
@@ -465,7 +462,7 @@ public struct TargetingDecision {
     static func count(_ area: AttackArea, creatures: [SqmOffset]) -> Int {
         switch area {
         case .alvo: 1
-        case .aoRedor: creatures.filter { max(abs($0.dx), abs($0.dy)) == 1 }.count
+        case .aoRedor: creatures.filter { $0.chebyshev(to: .character) == 1 }.count
         case .direcional: bestSide(creatures: creatures, alvo: nil).creatures
         }
     }
@@ -498,15 +495,6 @@ public struct TargetingDecision {
         return tied.first { side in alvo.map { isInCone(side.0, $0) } ?? false } ?? tied[0]
     }
 
-    /// Whether the rule fires (the Canal ataque aside): Mana and Harmonia it needs must be read.
-    private func matches(_ rule: AttackRule, count: Int, reading: TargetingReading, now: Date) -> Bool {
-        guard rule.enabled, rule.hasValidHotkey, count >= rule.minCreatures else { return false }
-        if let minMana = rule.minMana, (reading.mana ?? -1) * 100 < minMana { return false }
-        if let minHarmony = rule.minHarmony, (reading.harmony ?? -1) < minHarmony { return false }
-        if let last = lastCast[rule.id], now.timeIntervalSince(last) < rule.cooldown { return false }
-        return true
-    }
-
     // MARK: - Alvo
 
     /// Clicks the first entry not known to be a Criatura ignorada; with none left, stops attacking
@@ -516,14 +504,14 @@ public struct TargetingDecision {
             status.state = .choosing
             status.busy = true
             if canClickBattleList(now: now), mouse(center(of: entries[row].rect)) {
-                lastTargetInput = now
+                lastBattleListInput = now
                 status.actions.append(.attacked(row: row))
             }
             return
         }
         status.state = .allIgnored
         if entries.contains(where: \.isAlvo), canClickBattleList(now: now), keyboard(config.stopAttackHotkey) {
-            lastTargetInput = now
+            lastBattleListInput = now
             status.actions.append(.stoppedAttack)
         }
     }
@@ -582,7 +570,7 @@ public struct TargetingDecision {
     }
 
     private func canClickBattleList(now: Date) -> Bool {
-        lastTargetInput.map { now.timeIntervalSince($0) >= Self.markWait } ?? true
+        lastBattleListInput.map { now.timeIntervalSince($0) >= Self.markWait } ?? true
     }
 
     private func center(of rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
