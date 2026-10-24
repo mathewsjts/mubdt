@@ -67,6 +67,7 @@ final class AppState: ObservableObject {
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?
+    private var healerHotKey: GlobalHotKey?
 
     init() {
         let defaults = UserDefaults.standard
@@ -183,7 +184,8 @@ final class AppState: ObservableObject {
         hasAccessibilityPermission = Input.hasAccessibilityPermission
     }
 
-    /// ⌃⌥P stops the bot (walking or tracking) or starts walking, even while Tibia is focused.
+    /// ⌃⌥P stops the bot (walking or tracking) or starts walking; ⌃⌥H turns the Healer on or
+    /// off. Both work even while Tibia is focused.
     private func installHotkey() {
         hotKey = GlobalHotKey(keyCode: kVK_ANSI_P, modifiers: controlKey | optionKey) { [weak self] in
             Task { @MainActor in
@@ -198,6 +200,16 @@ final class AppState: ObservableObject {
             }
         }
         if hotKey == nil { log("Não consegui registrar o atalho ⌃⌥P (outro app já usa?)") }
+
+        // ⌃⌥H only toggles the Healer; ⌃⌥P above only touches the Cavebot.
+        healerHotKey = GlobalHotKey(keyCode: kVK_ANSI_H, modifiers: controlKey | optionKey) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.log(self.healerOn ? "Atalho ⌃⌥H: desligando Healer" : "Atalho ⌃⌥H: ligando Healer")
+                self.toggleHealer()
+            }
+        }
+        if healerHotKey == nil { log("Não consegui registrar o atalho ⌃⌥H (outro app já usa?)") }
     }
 
     // MARK: - Calibration

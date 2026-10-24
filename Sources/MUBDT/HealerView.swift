@@ -1,7 +1,7 @@
 import SwiftUI
 import MUBDTCore
 
-/// The Healer tab: on/off, HP and Mana read live, status and the Regras de cura.
+/// The Healer tab: on/off, HP and Mana read live, status, timings and the Regras de cura.
 struct HealerView: View {
     @ObservedObject var state: AppState
 
@@ -9,14 +9,20 @@ struct HealerView: View {
         VStack(alignment: .leading, spacing: 12) {
             controls
             Divider()
+            timings
+            Divider()
             HStack {
                 Text("Regras de cura").font(.headline)
                 Spacer()
                 Button { state.addHealRule() } label: { Label("Adicionar regra", systemImage: "plus") }
             }
-            Text("Em cada leitura, a primeira regra ativa que casa dispara, uma por Canal: uma magia e uma poção podem sair juntas, cada uma respeitando o seu cooldown.")
+            Text("Em cada leitura, a primeira regra ativa que casa dispara, uma por Canal: uma magia e uma poção podem sair juntas, cada uma respeitando o seu cooldown. Arraste uma regra para mudar a prioridade.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Label("Hotkeys numéricas (1, 2, …, -, =) só funcionam com o Chat Off: com o chat ligado, o Tibia escreve a tecla no chat.", systemImage: "exclamationmark.bubble")
+                .font(.callout)
+                .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             rules
         }
@@ -48,7 +54,34 @@ struct HealerView: View {
             }
             .font(.callout)
             Spacer()
+            Text("⌃⌥H liga/desliga o Healer de qualquer lugar")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
+    }
+
+    /// Cooldown of each Canal and how often the bars are read, in seconds.
+    private var timings: some View {
+        HStack(spacing: 20) {
+            secondsField("Cooldown Magia", value: $state.config.healer.spellCooldown, help: "Tempo mínimo entre duas magias")
+            secondsField("Cooldown Poção", value: $state.config.healer.potionCooldown, help: "Tempo mínimo entre duas poções")
+            secondsField("Intervalo de leitura", value: $state.config.healer.interval, help: "De quanto em quanto tempo o Healer lê HP e Mana (mínimo 0,05 s)")
+            Spacer()
+        }
+        .font(.callout)
+        .textFieldStyle(.roundedBorder)
+    }
+
+    private func secondsField(_ title: String, value: Binding<Double>, help: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            TextField(title, value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = max(0, $0) }),
+                      format: .number.precision(.fractionLength(0...2)))
+                .labelsHidden()
+                .frame(width: 56)
+            Text("s").foregroundStyle(.secondary)
+        }
+        .help(help)
     }
 
     private var rules: some View {
@@ -56,6 +89,7 @@ struct HealerView: View {
             ForEach(Array(state.config.healer.rules.enumerated()), id: \.element.id) { i, rule in
                 HealRuleRow(number: i + 1, rule: binding(for: rule.id)) { state.removeHealRule(rule.id) }
             }
+            .onMove { state.config.healer.moveRules(fromOffsets: $0, toOffset: $1) }
         }
         .overlay {
             if state.config.healer.rules.isEmpty {
@@ -114,6 +148,11 @@ struct HealRuleRow: View {
             Text("hotkey")
             TextField("ex: 2, F1", text: $rule.hotkey)
                 .frame(width: 70)
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .opacity(rule.hasValidHotkey ? 0 : 1)
+                .help("Hotkey inválida: esta regra nunca dispara. Use 1–0, -, =, letras ou F1–F12, com ctrl+, shift+, alt+ ou cmd+ se quiser.")
+                .accessibilityHidden(rule.hasValidHotkey)
             Picker("Canal", selection: $rule.channel) {
                 ForEach(HealChannel.allCases, id: \.self) { Text($0.label).tag($0) }
             }

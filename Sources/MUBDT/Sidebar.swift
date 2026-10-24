@@ -91,7 +91,7 @@ struct BotControls: View {
                 }
                 .controlSize(.small)
             }
-            Text("⌃⌥P inicia/para o cavebot de qualquer lugar")
+            Text("⌃⌥P inicia/para o cavebot e ⌃⌥H liga/desliga o Healer, de qualquer lugar")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

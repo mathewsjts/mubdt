@@ -89,6 +89,15 @@ public struct HealerConfig: Codable, Equatable, Sendable {
         interval = try c.decodeIfPresent(Double.self, forKey: .interval) ?? d.interval
     }
 
+    /// Moves rules as a drag in the list does (SwiftUI's `onMove` offsets: `destination` is the
+    /// position before the move). The new position is the new priority.
+    public mutating func moveRules(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moved = source.filter(rules.indices.contains).map { rules[$0] }
+        let before = source.filter { $0 < destination }.count
+        for i in source.sorted(by: >) where rules.indices.contains(i) { rules.remove(at: i) }
+        rules.insert(contentsOf: moved, at: min(max(0, destination - before), rules.count))
+    }
+
     public func cooldown(for channel: HealChannel) -> TimeInterval {
         channel == .spell ? spellCooldown : potionCooldown
     }

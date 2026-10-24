@@ -171,3 +171,38 @@ private let alwaysMatching = [rule(.hp, below: 101, hotkey: "2", .spell), rule(.
     let decoded = try JSONDecoder().decode(BotConfig.self, from: JSONEncoder().encode(config))
     #expect(decoded.healer == config.healer)
 }
+
+@Test func draggingARuleUpRaisesItsPriority() {
+    var (healer, keyboard, _, config) = makeHealer([
+        rule(.hp, below: 30, hotkey: "1", .spell),
+        rule(.hp, below: 70, hotkey: "2", .spell),
+        rule(.mana, below: 50, hotkey: "=", .potion),
+    ])
+    // Drags "2" to the top of the list.
+    config.moveRules(fromOffsets: [1], toOffset: 0)
+    #expect(config.rules.map(\.hotkey) == ["2", "1", "="])
+    _ = healer.step(reading: reading(hp: 20, mana: 100), tibiaFocused: true, config: config)
+    #expect(keyboard.pressed == ["2"])
+}
+
+@Test func draggingARuleToTheEndPutsItLast() {
+    var config = HealerConfig()
+    config.rules = [rule(.hp, below: 30, hotkey: "1", .spell), rule(.hp, below: 70, hotkey: "2", .spell), rule(.hp, below: 90, hotkey: "3", .spell)]
+    // The list gives the drop offset as counted before the move: after "3" is offset 3.
+    config.moveRules(fromOffsets: [0], toOffset: 3)
+    #expect(config.rules.map(\.hotkey) == ["2", "3", "1"])
+    config.moveRules(fromOffsets: [0, 1], toOffset: 3)
+    #expect(config.rules.map(\.hotkey) == ["1", "2", "3"])
+}
+
+@Test func newOrderAndCooldownsSurviveSaving() throws {
+    var config = BotConfig()
+    config.healer.rules = [rule(.hp, below: 30, hotkey: "1", .spell), rule(.hp, below: 70, hotkey: "2", .spell)]
+    config.healer.moveRules(fromOffsets: [1], toOffset: 0)
+    config.healer.spellCooldown = 1.5
+    config.healer.potionCooldown = 0.8
+    config.healer.interval = 0.2
+    let decoded = try JSONDecoder().decode(BotConfig.self, from: JSONEncoder().encode(config)).healer
+    #expect(decoded.rules.map(\.hotkey) == ["2", "1"])
+    #expect(decoded.spellCooldown == 1.5 && decoded.potionCooldown == 0.8 && decoded.interval == 0.2)
+}
