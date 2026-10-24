@@ -1,194 +1,101 @@
 import SwiftUI
 import MUBDTCore
 
-/// Bot controls, waypoint list and the selected waypoint's editor.
-struct Sidebar: View {
+/// Modules and tools, with the live state of the Cavebot and the Healer at the bottom.
+struct AppSidebar: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BotControls(state: state)
-                .padding(12)
-            Divider()
-            scriptHeader
-                .padding(12)
-            WaypointList(state: state)
-            if let id = state.selection, let index = state.script.waypoints.firstIndex(where: { $0.id == id }) {
-                Divider()
-                WaypointEditor(state: state, index: index)
-                    .padding(12)
+        List(selection: Binding(get: { state.module }, set: { if let m = $0 { state.module = m } })) {
+            Section("Módulos") {
+                ForEach(Module.cases(in: .modules)) { row($0) }
             }
+            Section("Ferramentas") {
+                ForEach(Module.cases(in: .tools)) { row($0) }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            LiveStatusPanel(state: state)
+                .padding(10)
         }
     }
 
-    private var scriptHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TextField("Nome do script", text: $state.script.name)
-                    .textFieldStyle(.roundedBorder)
-                Toggle("Loop", isOn: $state.script.loop)
+    private func row(_ module: Module) -> some View {
+        HStack {
+            Label(module.title, systemImage: module.symbol)
+            Spacer()
+            if let status = state.status(of: module) {
+                StatusDot(tone: status.tone)
+                    .help(status.text)
             }
-            HStack {
-                Button("Novo") { state.newScript() }
-                Button("Abrir…") { state.openScript() }
-                Button("Salvar") { state.saveScript() }
-                Button("Salvar como…") { state.saveScript(as: true) }
-            }
-            .controlSize(.small)
-            Picker("Clique no mapa adiciona", selection: $state.newWaypointKind) {
-                ForEach(WaypointKind.allCases, id: \.self) { kind in
-                    Text(kind.label).tag(kind)
-                }
-            }
-            .controlSize(.small)
         }
+        .tag(module)
     }
 }
 
-struct BotControls: View {
+/// Cavebot (state, message, position) and Healer (state, HP, Mana), always in sight.
+struct LiveStatusPanel: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                if state.isRunning {
-                    Button(role: .destructive) { state.stop() } label: { Label("Parar", systemImage: "stop.fill") }
-                        .keyboardShortcut(".", modifiers: .command)
-                } else {
-                    Button { state.startWalking() } label: { Label("Iniciar cavebot", systemImage: "play.fill") }
-                        .disabled(state.script.waypoints.isEmpty)
-                    Button { state.startTracking() } label: { Label("Só rastrear", systemImage: "scope") }
-                        .help("Lê o minimapa e mostra a posição no mapa, sem clicar")
-                }
-                Spacer()
-            }
-            .controlSize(.large)
-
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
-                GridRow {
-                    Text("Posição").foregroundStyle(.secondary)
-                    Text(verbatim: state.status.position?.description ?? "—").font(.system(.body, design: .monospaced))
-                }
-                GridRow {
-                    Text("Confiança").foregroundStyle(.secondary)
-                    Text(state.status.position == nil ? "—" : "\(Int(state.status.score * 100))%")
-                }
-                GridRow {
-                    Text("Status").foregroundStyle(.secondary)
-                    Text(state.status.message.isEmpty ? "Parado" : state.status.message).lineLimit(2)
-                }
-            }
-            .font(.callout)
-
-            if !state.hasScreenPermission || !state.hasAccessibilityPermission {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !state.hasScreenPermission {
-                        Button("Conceder Gravação de Tela") { TibiaCapturer.requestScreenRecordingPermission(); state.refreshPermissions() }
-                    }
-                    if !state.hasAccessibilityPermission {
-                        Button("Conceder Acessibilidade (cliques)") { Input.requestAccessibilityPermission(); state.refreshPermissions() }
-                    }
-                }
-                .controlSize(.small)
-            }
-            Text("⌃⌥P inicia/para o cavebot e ⌃⌥H liga/desliga o Healer, de qualquer lugar")
+        VStack(alignment: .leading, spacing: DS.Space.control) {
+            header("Cavebot", state.cavebotStatus)
+            Text(state.cavebotMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct WaypointList: View {
-    @ObservedObject var state: AppState
-
-    var body: some View {
-        List(selection: Binding(get: { state.selection }, set: { state.select($0) })) {
-            ForEach(Array(state.script.waypoints.enumerated()), id: \.element.id) { i, wp in
-                HStack(spacing: 8) {
-                    Text("\(i + 1)")
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(width: 26, alignment: .trailing)
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Image(systemName: "location.fill").foregroundStyle(.secondary)
+                Text(verbatim: state.status.position?.description ?? "—")
+                Spacer(minLength: 0)
+                if state.status.position != nil {
+                    Text("\(Int(state.status.score * 100))%")
                         .foregroundStyle(.secondary)
-                    Circle()
-                        .fill(Color(nsColor: MapCanvasView.color(for: wp.kind)))
-                        .frame(width: 10, height: 10)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(wp.label?.isEmpty == false ? wp.label! : wp.kind.label)
-                        Text(verbatim: wp.position.description)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if state.isRunning && state.status.mode == .walk && state.status.waypointIndex == i {
-                        Image(systemName: "figure.walk").foregroundStyle(.green)
-                    }
-                }
-                .tag(wp.id)
-                .contextMenu {
-                    Button("Remover") { state.deleteWaypoint(wp.id) }
+                        .help("Confiança da localização")
                 }
             }
-            .onMove { from, to in state.script.waypoints.move(fromOffsets: from, toOffset: to) }
-            .onDelete { offsets in state.script.waypoints.remove(atOffsets: offsets) }
-        }
-        .overlay {
-            if state.script.waypoints.isEmpty {
-                Text("Clique no mapa para adicionar waypoints.\nBotão direito para mais opções.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding()
+            .font(.caption.monospaced())
+            .monospacedDigit()
+            Divider()
+            header("Healer", state.healerModuleStatus)
+            // Ticks so "Última leitura há N s" keeps counting with the Healer off.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VitalsMeters(vitals: state.vitalsDisplay(at: context.date))
             }
         }
-        .onDeleteCommand {
-            if let id = state.selection { state.deleteWaypoint(id) }
+        .padding(.top, 10)
+        .padding([.horizontal, .bottom], DS.Space.card)
+        .background(DS.Palette.content, in: RoundedRectangle(cornerRadius: DS.Radius.panel))
+        .overlay(RoundedRectangle(cornerRadius: DS.Radius.panel).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
+    }
+
+    private func header(_ title: String, _ status: ModuleStatus) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.callout.weight(.semibold))
+            Spacer(minLength: 0)
+            StatusCapsule(status: status)
         }
     }
 }
 
-struct WaypointEditor: View {
-    @ObservedObject var state: AppState
-    let index: Int
-
-    private var wp: Binding<Waypoint> { $state.script.waypoints[index] }
+/// HP and Mana meters with the note of an old or missing reading.
+struct VitalsMeters: View {
+    let vitals: VitalsDisplay
+    var size = LiveMeter.Size.compact
+    var marks: (VitalsBar) -> [MeterMark] = { _ in [] }
 
     var body: some View {
-        Form {
-            Picker("Tipo", selection: wp.kind) {
-                ForEach(WaypointKind.allCases, id: \.self) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: size == .large ? 10 : 6) {
+            LiveMeter(bar: .hp, value: vitals.hp, stale: vitals.stale, marks: marks(.hp), size: size)
+            LiveMeter(bar: .mana, value: vitals.mana, stale: vitals.stale, marks: marks(.mana), size: size)
+            if let note = vitals.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, size == .large ? 50 : 42)
             }
-            TextField("Rótulo", text: Binding(get: { wp.wrappedValue.label ?? "" }, set: { wp.wrappedValue.label = $0.isEmpty ? nil : $0 }))
-            HStack {
-                TextField("x", value: wp.position.x, format: .number.grouping(.never))
-                TextField("y", value: wp.position.y, format: .number.grouping(.never))
-                TextField("z", value: wp.position.z, format: .number)
-                    .frame(width: 40)
-            }
-            if wp.wrappedValue.kind == .walk {
-                Stepper("Raio de chegada: \(wp.wrappedValue.range)", value: wp.range, in: 0...10)
-            }
-            if wp.wrappedValue.kind == .useWith {
-                TextField("Hotkey (ex: F5, ctrl+r)", text: Binding(get: { wp.wrappedValue.hotkey ?? "" }, set: { wp.wrappedValue.hotkey = $0 }))
-            }
-            Text(help(for: wp.wrappedValue.kind))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Remover", role: .destructive) { state.deleteWaypoint(wp.wrappedValue.id) }
-                Button("Abrir no tibiamaps") { NSWorkspace.shared.open(wp.wrappedValue.position.tibiaMapsURL) }
-            }
-            .controlSize(.small)
-        }
-        .formStyle(.columns)
-    }
-
-    private func help(for kind: WaypointKind) -> String {
-        switch kind {
-        case .walk: "Anda até ficar a até N sqm do ponto."
-        case .stand: "Anda até o sqm exato."
-        case .floorChange: "Coloque em cima da escada/rampa/buraco. Considera alcançado quando o andar muda."
-        case .use: "Coloque na ladder/bueiro. O bot chega ao lado e usa o sqm na tela do jogo (requer calibrar a área do jogo)."
-        case .useWith: "Coloque no sqm alvo (buraco de corda, pedra da pá). O bot aperta a hotkey e clica no sqm."
         }
     }
 }

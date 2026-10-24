@@ -35,11 +35,18 @@ private func emptying(_ rect: CGRect, of image: CGImage) throws -> CGImage {
     return try #require(ctx.makeImage())
 }
 
+@Test func readsPartialManaInScreenshot() throws {
+    // HP 102/155 and Mana 36/60: the Mana fills from the right end of its bar.
+    let reading = try #require(VitalsReader.read(image: try fixture("barras-mana-parcial")))
+    #expect(abs(reading.hp - 102.0 / 155) * 100 <= 1)
+    #expect(abs(reading.mana - 36.0 / 60) * 100 <= 1)
+}
+
 @Test func readsPartialMana() throws {
-    // No screenshot has Mana below 100%: empty the right 30% of the Mana bar by hand.
+    // The Mana empties from the left end of its bar: empty its left 30% by hand.
     let image = try fixture("barras-23.22.32")
     let mana = try #require(VitalsReader.read(image: image)).areas.mana
-    let empty = CGRect(x: mana.minX + mana.width * 0.7, y: mana.minY, width: mana.width * 0.3, height: mana.height)
+    let empty = CGRect(x: mana.minX, y: mana.minY, width: mana.width * 0.3, height: mana.height)
     let edited = try emptying(empty, of: image)
 
     let reading = try #require(VitalsReader.read(image: edited))

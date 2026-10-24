@@ -212,88 +212,80 @@ final class MapCanvasView: NSView {
         }
     }
 
-    static func color(for kind: WaypointKind) -> NSColor {
-        switch kind {
-        case .walk: .systemBlue
-        case .stand: .systemPurple
-        case .floorChange: .systemYellow
-        case .use: .systemOrange
-        case .useWith: .systemPink
-        }
-    }
-
+    /// Waypoint circles are 20 pt across when zoomed in, smaller when zoomed out.
     private var waypointRadius: CGFloat {
-        max(5, min((map?.zoom ?? 4) * 0.45, 11))
+        max(5, min((map?.zoom ?? 4) * 0.45, 10))
     }
 
     private func drawWaypoints(_ state: AppState, map: MapController, ctx: CGContext) {
         let waypoints = state.script.waypoints
         guard !waypoints.isEmpty else { return }
 
-        // Route lines between consecutive waypoints on this floor.
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.75).cgColor)
-        ctx.setLineWidth(1.5)
+        // Route: white over a dark casing; dashed where it goes to another floor.
         let pairs = Array(zip(waypoints, waypoints.dropFirst())) + (state.script.loop && waypoints.count > 2 ? [(waypoints.last!, waypoints.first!)] : [])
-        for (a, b) in pairs where a.position.z == map.floor && b.position.z == map.floor {
-            ctx.move(to: tileCenter(a.position))
-            ctx.addLine(to: tileCenter(b.position))
+        for (a, b) in pairs {
+            let here = [a, b].filter { $0.position.z == map.floor }.count
+            guard here == 2 || (here == 1 && abs(a.position.z - b.position.z) == 1) else { continue }
+            let dash: [CGFloat] = here == 2 ? [] : [5, 5]
+            for (color, width) in [(NSColor.black.withAlphaComponent(0.45), 5.0), (NSColor.white, 2.5)] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.setLineDash(phase: 0, lengths: dash)
+                ctx.move(to: tileCenter(a.position))
+                ctx.addLine(to: tileCenter(b.position))
+                ctx.strokePath()
+            }
         }
-        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
 
         let r = waypointRadius
         let font = NSFont.systemFont(ofSize: max(8, r * 1.05), weight: .bold)
-        let current = state.isRunning && state.status.mode == .walk ? state.status.waypointIndex : nil
+        let current = state.currentWaypointIndex
         for (i, wp) in waypoints.enumerated() {
             let dz = wp.position.z - map.floor
             guard abs(dz) <= 1 else { continue }
             let c = tileCenter(wp.position)
             guard bounds.insetBy(dx: -20, dy: -20).contains(c) else { continue }
             let circle = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
-            if dz != 0 {
-                // Waypoints on the floor above/below, faded.
-                ctx.setStrokeColor(Self.color(for: wp.kind).withAlphaComponent(0.45).cgColor)
-                ctx.setLineWidth(1)
-                ctx.strokeEllipse(in: circle.insetBy(dx: r * 0.3, dy: r * 0.3))
-                continue
-            }
-            ctx.setFillColor(Self.color(for: wp.kind).cgColor)
+            ctx.saveGState()
+            // Waypoints on the floor above or below, faded.
+            if dz != 0 { ctx.setAlpha(0.5) }
+            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: NSColor.black.withAlphaComponent(0.4).cgColor)
+            ctx.setFillColor(wp.kind.nsColor.cgColor)
             ctx.fillEllipse(in: circle)
-            let selected = wp.id == state.selection
-            ctx.setStrokeColor((selected ? NSColor.systemYellow : NSColor.black).cgColor)
-            ctx.setLineWidth(selected ? 3 : 1)
-            ctx.strokeEllipse(in: circle)
-            if i == current {
-                ctx.setStrokeColor(NSColor.systemGreen.cgColor)
-                ctx.setLineWidth(2)
-                ctx.strokeEllipse(in: circle.insetBy(dx: -4, dy: -4))
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(2)
+            ctx.strokeEllipse(in: circle.insetBy(dx: 1, dy: 1))
+            let ring: NSColor? = wp.id == state.selection ? .controlAccentColor : i == current ? .systemGreen : nil
+            if let ring {
+                ctx.setStrokeColor(ring.cgColor)
+                ctx.setLineWidth(3)
+                ctx.strokeEllipse(in: circle.insetBy(dx: -2.5, dy: -2.5))
             }
             if r >= 6 {
                 let label = "\(i + 1)" as NSString
-                let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+                let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: wp.kind.numberNSColor]
                 let size = label.size(withAttributes: attrs)
                 label.draw(at: CGPoint(x: c.x - size.width / 2, y: c.y - size.height / 2), withAttributes: attrs)
             }
+            ctx.restoreGState()
         }
     }
 
+    /// A white dot with a dark outline inside a soft white halo.
     private func drawPlayer(_ state: AppState, map: MapController, ctx: CGContext) {
         guard let p = state.status.position, p.z == map.floor else { return }
         let c = tileCenter(p)
-        let s = max(6, map.zoom * 0.6)
-        ctx.setStrokeColor(NSColor.black.cgColor)
-        ctx.setLineWidth(5)
-        ctx.move(to: CGPoint(x: c.x - s, y: c.y))
-        ctx.addLine(to: CGPoint(x: c.x + s, y: c.y))
-        ctx.move(to: CGPoint(x: c.x, y: c.y - s))
-        ctx.addLine(to: CGPoint(x: c.x, y: c.y + s))
-        ctx.strokePath()
-        ctx.setStrokeColor(NSColor.white.cgColor)
-        ctx.setLineWidth(2.5)
-        ctx.move(to: CGPoint(x: c.x - s, y: c.y))
-        ctx.addLine(to: CGPoint(x: c.x + s, y: c.y))
-        ctx.move(to: CGPoint(x: c.x, y: c.y - s))
-        ctx.addLine(to: CGPoint(x: c.x, y: c.y + s))
-        ctx.strokePath()
+        let halo = CGRect(x: c.x - 13, y: c.y - 13, width: 26, height: 26)
+        let dot = CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)
+        ctx.setFillColor(NSColor.white.withAlphaComponent(0.35).cgColor)
+        ctx.fillEllipse(in: halo)
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: dot)
+        ctx.setStrokeColor(NSColor(white: 0.11, alpha: 1).cgColor)
+        ctx.setLineWidth(2)
+        ctx.strokeEllipse(in: dot.insetBy(dx: 1, dy: 1))
     }
 
     // MARK: - Mouse
@@ -411,12 +403,12 @@ final class MapCanvasView: NSView {
         let menu = NSMenu()
         if let id = waypoint(at: p) {
             state.selection = id
+            let kinds = NSMenu()
             for kind in WaypointKind.allCases {
-                let item = menu.addAction("Tipo: \(kind.label)") { state.setKind(kind, for: id) }
+                let item = kinds.addAction(kind.label) { state.setKind(kind, for: id) }
                 item.state = state.script.waypoints.first { $0.id == id }?.kind == kind ? .on : .off
             }
-            menu.addItem(.separator())
-            menu.addAction("Remover waypoint") { state.deleteWaypoint(id) }
+            menu.addItem(withTitle: "Mudar tipo", action: nil, keyEquivalent: "").submenu = kinds
         } else {
             for kind in WaypointKind.allCases {
                 menu.addAction("Adicionar \(kind.label.lowercased()) aqui") {
@@ -434,6 +426,12 @@ final class MapCanvasView: NSView {
             NSPasteboard.general.setString("\(tile.x),\(tile.y),\(tile.z)", forType: .string)
         }
         menu.addAction("Abrir no tibiamaps.io") { NSWorkspace.shared.open(tile.tibiaMapsURL) }
+        if let id = waypoint(at: p) {
+            menu.addItem(.separator())
+            let remove = menu.addAction("Remover") { state.deleteWaypoint(id) }
+            remove.keyEquivalent = "\u{8}"
+            remove.keyEquivalentModifierMask = []
+        }
         return menu
     }
 }

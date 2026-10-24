@@ -121,30 +121,31 @@ public enum VitalsReader {
         guard h >= 1 else { return nil }
         func pixel(_ x: Int, _ y: Int) -> (UInt8, UInt8, UInt8) { buffer.pixel(left + x, top + y) }
 
-        var end = 0
-        var saturatedRows = [Int](repeating: 0, count: w)
-        for x in 0..<w {
-            saturatedRows[x] = (0..<h).filter { isSaturated(pixel(x, $0)) }.count
-            if saturatedRows[x] > 0 { end = x + 1 }
-        }
+        let saturatedRows = (0..<w).map { x in (0..<h).filter { isSaturated(pixel(x, $0)) }.count }
         // Fill: most columns mostly saturated (the text covers a few of them).
-        let solid = saturatedRows[0..<end].filter { 4 * $0 >= h }.count
-        guard 10 * solid >= 9 * end else { return nil }
-        // Past the fill: mostly the dark gray background (the text is a small part of it).
+        func isSolid(_ run: Range<Int>) -> Bool {
+            10 * saturatedRows[run].filter { 4 * $0 >= h }.count >= 9 * run.count
+        }
+        // The fill starts at one end of the bar: the left one for HP, the right one for Mana.
+        let first = saturatedRows.firstIndex { $0 > 0 } ?? 0
+        let end = (saturatedRows.lastIndex { $0 > 0 } ?? -1) + 1
+        guard let fill = [0..<end, first..<w].first(where: isSolid) else { return nil }
+        // Out of the fill: mostly the dark gray background (the text is a small part of it).
         var dark = 0
-        for x in end..<w {
+        for x in 0..<w where !fill.contains(x) {
             for y in 0..<h where max(pixel(x, y).0, pixel(x, y).1, pixel(x, y).2) < 60 { dark += 1 }
         }
-        guard 10 * dark >= 7 * (w - end) * h else { return nil }
+        guard 10 * dark >= 7 * (w - fill.count) * h else { return nil }
 
         let inside = CGRect(x: CGFloat(ox + left), y: CGFloat(oy + top), width: CGFloat(w), height: CGFloat(h))
-        return (Double(end) / Double(w), inside)
+        return (Double(fill.count) / Double(w), inside)
     }
 
     /// The bars are drawn side by side near the top of the window: HP on the left, Mana on the
-    /// right, same height and width, separated by a gray frame. Each fill starts at the left of its
-    /// bar, so the search starts at the left edge of a band of fill: the Mana's blue first, then,
-    /// with no Mana (no blue at all), the HP's, which is never empty in game. Other blue or
+    /// right, same height and width, separated by a gray frame. The HP fills from the left end of
+    /// its bar and the Mana from the right one, so the search starts at the left edge of a band of
+    /// fill: the Mana's blue first, then, with no Mana (no blue at all), the HP's, which is never
+    /// empty in game and starts at the left end of its bar. Other blue or
     /// saturated bands (side panel widgets, the macOS menu bar) don't make two twin bars that read.
     static func findAreas(image: CGImage) -> VitalsAreas? {
         let searchHeight = min(image.height, max(300, image.height / 3))
@@ -197,11 +198,11 @@ public enum VitalsReader {
         let rows: ClosedRange<Int>
         let buffer: RGBABuffer
 
-        /// The Mana bar starting at `manaEdge`, with its twin HP bar to the left.
+        /// The Mana bar whose fill starts at `manaEdge`, with its twin HP bar to the left.
         func bars(manaEdge: Int) -> VitalsAreas? {
             guard plausible,
-                  let manaLeft = inside(from: manaEdge - 1, step: -1, limit: 4),
                   let manaRight = inside(from: manaEdge, step: 1),
+                  let manaLeft = inside(from: manaRight, step: -1),
                   let hpRight = acrossFrame(from: manaLeft - 1, step: -1),
                   let hpLeft = inside(from: hpRight, step: -1)
             else { return nil }

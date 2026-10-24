@@ -4,9 +4,25 @@ import MUBDTCore
 extension AppState {
     func setUpHealer() {
         healer.update(config: config)
-        healer.onStatus = { [weak self] status in self?.healerStatus = status }
-        healer.onLog = { [weak self] text in self?.log(text) }
+        healer.onStatus = { [weak self] status in self?.receiveHealerStatus(status) }
+        healer.onLog = { [weak self] text in self?.log(text, module: .healer) }
         healer.onFrame = { [weak self] frame in self?.receiveHealerFrame(frame) }
+    }
+
+    /// Keeps the last reading and the hotkeys pressed, for the meters and "Últimas ações".
+    private func receiveHealerStatus(_ status: HealerStatus) {
+        healerStatus = status
+        let now = Date()
+        if let hp = status.hp, let mana = status.mana {
+            lastVitals = VitalsSnapshot(hp: hp, mana: mana, date: now)
+        }
+        guard !status.fired.isEmpty else { return }
+        for rule in status.fired {
+            ruleFiredAt[rule.id] = now
+            let number = (config.healer.rules.firstIndex { $0.id == rule.id } ?? 0) + 1
+            healerActions.insert(HealerAction(date: now, ruleNumber: number, hotkey: rule.hotkey, channel: rule.channel), at: 0)
+        }
+        if healerActions.count > 50 { healerActions.removeLast(healerActions.count - 50) }
     }
 
     /// With "Ao vivo" on and the Cavebot stopped, the Healer's frames keep the Calibração
@@ -23,7 +39,7 @@ extension AppState {
         refreshPermissions()
         guard hasAccessibilityPermission else {
             Input.requestAccessibilityPermission()
-            log("Conceda a permissão de Acessibilidade para o Healer apertar as hotkeys")
+            log("Conceda a permissão de Acessibilidade para o Healer apertar as hotkeys", module: .healer, isError: true)
             return
         }
         if !hasScreenPermission { TibiaCapturer.requestScreenRecordingPermission() }

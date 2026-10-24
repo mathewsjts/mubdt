@@ -27,14 +27,9 @@ Requer macOS 14+ e Xcode / Swift 6.
 open build/MUBDT.app
 ```
 
-O macOS liga as permissões à assinatura do app. Com assinatura ad-hoc (o padrão), cada rebuild invalida as permissões: o botão continua ligado em Ajustes, mas não vale mais. Nesse caso, zere e conceda de novo:
+O macOS liga as permissões à assinatura do app. Com assinatura ad-hoc, cada rebuild invalidaria as permissões: o botão continuaria ligado em Ajustes, mas sem valer mais. Por isso o script assina com um certificado autoassinado “MUBDT Dev”, guardado num keychain próprio (`~/Library/Keychains/mubdt-signing.keychain-db`) criado no primeiro build. Com ele as permissões sobrevivem aos rebuilds. Para usar outra identidade, defina `SIGN_IDENTITY` (`-` para ad-hoc).
 
-```sh
-tccutil reset ScreenCapture com.mathewsjts.mubdt
-tccutil reset Accessibility com.mathewsjts.mubdt
-```
-
-Para evitar isso, assine com um certificado fixo (por exemplo, um autoassinado de Assinatura de Código criado no Acesso às Chaves): `SIGN_IDENTITY="MUBDT Dev" ./scripts/build-app.sh`.
+Quando a assinatura muda (primeiro build, keychain apagado, outra `SIGN_IDENTITY`), o script zera as permissões antigas com `tccutil reset`. Basta concedê-las de novo ao abrir o app.
 
 Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
 - **Gravação de Tela**: para ler o minimapa.
@@ -42,31 +37,33 @@ Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
 
 ## Uso
 
-1. **Calibração** (aba *Calibração*):
+A barra lateral lista os módulos (**Cavebot**, **Healer**) e as ferramentas (**Calibração**, **Log**). Os botões do Cavebot e o liga/desliga do Healer ficam na barra de ferramentas, e o painel no pé da barra lateral mostra o estado dos dois (posição, HP, Mana) em qualquer tela. Com a janela estreita (meia tela), a barra lateral se esconde e esse resumo vai para a barra de ferramentas.
+
+1. **Calibração**:
    - Abra o Tibia e clique em **Capturar janela do Tibia**.
-   - Arraste um retângulo aproximado sobre o minimapa. A seleção se encaixa sozinha nas bordas do mapa. O painel da direita mostra o que foi lido ao lado do mapa na posição encontrada; os dois têm que ficar iguais.
+   - Arraste um retângulo aproximado sobre o minimapa. A seleção se encaixa sozinha nas bordas do mapa. O inspetor à direita mostra o que foi lido ao lado do mapa na posição encontrada; os dois têm que ficar iguais. Em **Ajuste fino** dá para corrigir a área escolhida em "Arrastar define".
    - Para waypoints de ação (ladder, corda, pá), escolha *Área do jogo* e selecione a área do jogo (15×11 sqm).
    - Confira o **Botão de "usar"** nas configurações. O padrão é o botão direito, que corresponde aos *Classic Controls* do Tibia. Com outro esquema de controles, troque essa opção, senão o waypoint "Usar (ladder)" não funciona.
    - Não use um zoom do minimapa em que um sqm fique menor que 1 pixel.
-   - Acima da leitura do minimapa aparecem o HP % e o Mana % lidos, e as barras encontradas ficam marcadas sobre a captura (HP em vermelho, Mana em roxo). Com **Ao vivo** ligado, acompanham os frames do bot.
+   - Em **Barras** aparecem o HP % e o Mana % lidos, e as barras encontradas ficam marcadas sobre a captura (HP em vermelho, Mana em roxo). Com **Ao vivo** ligado, acompanham os frames do bot.
    - **Abrir screenshot…** permite testar com os screenshots salvos pelo cliente, sem o jogo aberto.
    - **Salvar diagnóstico** grava a captura, o recorte do minimapa, a leitura, as permissões e o log em `~/Library/Application Support/MUBDT/diagnostics/`.
-2. **Waypoints** (aba *Mapa*):
-   - Clique no mapa para adicionar um waypoint do tipo escolhido na barra lateral.
+2. **Waypoints** (módulo *Cavebot*: lista de waypoints, mapa e inspetor do waypoint selecionado):
+   - Clique no mapa para adicionar um waypoint do tipo escolhido em "Clique no mapa adiciona". O **+** embaixo da lista adiciona um na posição do personagem.
    - Arraste um waypoint para movê-lo. Botão direito abre o menu (mudar tipo, remover, "estou aqui", copiar coordenadas).
    - Arrastar no vazio move o mapa. A roda do mouse ou a pinça dão zoom. `,` e `.` (ou os botões) trocam de andar.
    - O campo "Ir para" aceita `32416,32150,7` ou um link `https://tibiamaps.io/map#32416,32150,7:1`.
 3. **Rodar**:
    - **Só rastrear** mostra a posição no mapa sem clicar. Use para conferir a calibração.
    - **Iniciar cavebot** anda pelos waypoints, começando pelo waypoint selecionado ou pelo mais próximo.
-   - **⌃⌥P**, de qualquer app (inclusive com o Tibia em foco): com o bot rodando, em qualquer modo, ele **para**; parado, ele **inicia** o cavebot. O atalho não precisa de permissão e o Tibia não recebe a tecla. Cada acionamento aparece na aba *Log*.
+   - **⌃⌥P**, de qualquer app (inclusive com o Tibia em foco): com o bot rodando, em qualquer modo, ele **para**; parado, ele **inicia** o cavebot. O atalho não precisa de permissão e o Tibia não recebe a tecla. Cada acionamento aparece no *Log*.
 
-4. **Healer** (aba *Healer*):
+4. **Healer**:
    - Cadastre as **Regras de cura**: HP ou Mana abaixo de um percentual, opcionalmente com um mínimo de Mana, a hotkey que você configurou na action bar do Tibia e o Canal (magia ou poção).
    - Em cada leitura (a cada 100 ms), cada Canal dispara no máximo a primeira regra ativa que casa, na ordem da lista, respeitando o cooldown do Canal (1 s). Uma magia e uma poção podem sair juntas; uma poção de HP acima na lista bloqueia a poção de mana na mesma leitura.
-   - **Ligar Healer** funciona com ou sem o Cavebot e usa a mesma captura. O Healer sempre abre desligado.
+   - O liga/desliga (no cabeçalho do Healer, na barra de ferramentas ou **⌃⌥H**) funciona com ou sem o Cavebot e usa a mesma captura. O Healer sempre abre desligado.
    - Só aperta teclas com o Tibia em primeiro plano ("Tibia fora de foco") e nunca traz o Tibia para frente. Não aperta nada quando não lê as barras ("barras não encontradas").
-   - O Log mostra cada hotkey apertada com a regra que a disparou.
+   - **Últimas ações** e o Log mostram cada hotkey apertada com a regra que a disparou; a regra pisca na lista quando dispara.
    - Ainda não validado no jogo.
 
 > **O bot usa o mouse de verdade.** Durante o cavebot ele traz o Tibia para frente e move o cursor a cada clique (e devolve o cursor depois, se a opção estiver ligada). Enquanto ele anda, você não consegue usar o Mac normalmente. Deixe a janela do MUBDT longe do minimapa e da área do jogo, senão os cliques caem nela.
@@ -101,7 +98,8 @@ Sources/MUBDTCore/      lógica sem UI
   Healer.swift            loop do Healer (captura → leitura das barras → hotkeys)
   HealerDecision.swift    passo de decisão do Healer, por Canal
   CureRule.swift          Regras de cura e configurações do Healer
-Sources/MUBDT/          app SwiftUI (mapa, waypoints, calibração)
+Sources/MUBDT/          app SwiftUI: uma tela por módulo (Cavebot, Healer, Calibração, Log)
+  DesignSystem/           tokens e componentes da interface (ver docs/design/)
 Sources/mubdt-cli/      ferramenta de teste offline
 ```
 

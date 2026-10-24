@@ -13,44 +13,63 @@ struct CalibrationView: View {
         case game = "Área do jogo (15×11 sqm)"
         case hpBar = "Barra de HP"
         case manaBar = "Barra de Mana"
+
+        var hint: String {
+            switch self {
+            case .minimap: "Arraste um retângulo aproximado: a seleção se encaixa nas bordas do minimapa."
+            case .game: "Selecione os 15×11 sqm da área do jogo, usados pelos waypoints de ação."
+            case .hpBar, .manaBar: "Arraste sobre o interior da barra, sem a moldura."
+            }
+        }
+
+        var bar: VitalsBar? {
+            switch self {
+            case .hpBar: .hp
+            case .manaBar: .mana
+            case .minimap, .game: nil
+            }
+        }
     }
 
     var body: some View {
-        HSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Button { state.captureForCalibration() } label: { Label("Capturar janela do Tibia", systemImage: "camera") }
-                    Button("Abrir screenshot…") { state.openCalibrationScreenshot() }
-                        .help("Testa a leitura com um screenshot salvo pelo cliente")
-                    Button("Salvar diagnóstico") { state.saveDiagnostics() }
-                        .help("Salva a captura, a leitura do minimapa e das barras de HP e Mana e o log numa pasta")
-                    Spacer()
-                    Toggle("Ao vivo", isOn: $state.liveCalibration)
-                        .help("Atualiza a captura com os frames do Cavebot ou do Healer enquanto rodam")
-                }
-                Picker("Arrastar define", selection: $target) {
-                    ForEach(Target.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text("Capture a janela e arraste um retângulo sobre o minimapa — a seleção se encaixa sozinha nas bordas do mapa. Para waypoints de ação, selecione também a área do jogo. Se as barras de HP e Mana não forem encontradas, arraste sobre o interior de cada uma.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                screenshot
-            }
-            .padding(12)
-            .frame(minWidth: 420)
+        VStack(spacing: 0) {
+            controls
+                .padding(.horizontal, DS.Space.content)
+                .padding(.vertical, 10)
+            Divider()
+            screenshot
+                .padding(DS.Space.content)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .inspector(isPresented: .constant(true)) {
+            inspector
+                .inspectorColumnWidth(min: 280, ideal: 320, max: 380)
+        }
+    }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    preview
-                    rectEditor
-                    barsSection
-                    settings
-                    mapSourceSection
-                }
-                .padding(12)
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: DS.Space.control) {
+            HStack(spacing: DS.Space.control) {
+                Button { state.captureForCalibration() } label: { Label("Capturar janela do Tibia", systemImage: "camera") }
+                Button { state.openCalibrationScreenshot() } label: { Label("Abrir screenshot…", systemImage: "folder") }
+                    .help("Testa a leitura com um screenshot salvo pelo cliente")
+                Button { state.saveDiagnostics() } label: { Label("Salvar diagnóstico", systemImage: "square.and.arrow.down") }
+                    .help("Salva a captura, a leitura do minimapa e das barras de HP e Mana e o log numa pasta")
+                Spacer(minLength: 0)
+                Toggle("Ao vivo", isOn: $state.liveCalibration)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help("Atualiza a captura com os frames do Cavebot ou do Healer enquanto rodam")
             }
-            .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+            Picker("Arrastar define", selection: $target) {
+                ForEach(Target.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Text(target.hint)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -77,13 +96,11 @@ struct CalibrationView: View {
                         selection(toView(r), color: .blue, title: "Minimapa")
                     }
                     if let r = state.config.gameRect {
-                        selection(toView(r), color: .green, title: "Jogo")
+                        selection(toView(r), color: .green, title: "Jogo · 15×11 sqm")
                     }
                     vitalsOverlay(pixelsToView)
                     if let r = dragRect {
-                        Rectangle().stroke(Color.yellow, lineWidth: 2)
-                            .frame(width: r.width, height: r.height)
-                            .offset(x: r.minX, y: r.minY)
+                        selection(r, color: .yellow, title: "Nova seleção", dashed: true)
                     }
                 }
                 .contentShape(Rectangle())
@@ -110,17 +127,39 @@ struct CalibrationView: View {
                 )
             }
         } else {
-            ContentUnavailableView("Nenhuma captura", systemImage: "camera", description: Text("Abra o Tibia e clique em “Capturar janela do Tibia”."))
+            ContentUnavailableView {
+                Label("Nenhuma captura", systemImage: "viewfinder")
+            } description: {
+                Text("Abra o Tibia e clique em “Capturar janela do Tibia”, ou abra um screenshot salvo.")
+            } actions: {
+                HStack {
+                    Button("Capturar janela do Tibia") { state.captureForCalibration() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Abrir screenshot…") { state.openCalibrationScreenshot() }
+                }
+                .fixedSize()
+            }
         }
     }
 
-    private func selection(_ rect: CGRect, color: Color, title: String) -> some View {
+    /// An area over the capture: a 2 pt outline and its label above the top-left corner.
+    private func selection(_ rect: CGRect, color: Color, title: String, dashed: Bool = false) -> some View {
         Rectangle()
-            .stroke(color, lineWidth: 2)
-            .background(color.opacity(0.12))
+            .stroke(color, style: StrokeStyle(lineWidth: 2, dash: dashed ? [6, 4] : []))
+            .background(color.opacity(dashed ? 0.06 : 0.12))
             .frame(width: rect.width, height: rect.height)
             .overlay(alignment: .topLeading) {
-                Text(title).font(.caption2.bold()).padding(2).background(color).foregroundStyle(.white).offset(y: -16)
+                HStack(spacing: DS.Space.tight) {
+                    Rectangle().fill(color).frame(width: 7, height: 7)
+                    Text(title)
+                }
+                .font(.caption2.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 4))
+                .fixedSize()
+                .offset(y: -18)
             }
             .offset(x: rect.minX, y: rect.minY)
     }
@@ -143,61 +182,84 @@ struct CalibrationView: View {
         }
     }
 
-    private var barsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Barras de HP e Mana").font(.headline)
-            if state.config.vitalsAreas != nil {
-                Text("Usando as áreas selecionadas à mão.")
-                Button("Voltar à detecção automática") {
+    // MARK: - Inspector
+
+    private var inspector: some View {
+        Form {
+            Section("Leitura") { reading }
+            Section("Ajuste fino — \(target.rawValue)") { rectEditor }
+            Section("Barras") { bars }
+            Section {
+                settings
+            } header: {
+                Label("Configurações", systemImage: "gearshape")
+            }
+            Section("Fonte do mapa") { mapSourceSection }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var bars: some View {
+        Group {
+            let manual = state.config.vitalsAreas != nil
+            ForEach(VitalsBar.allCases, id: \.self) { bar in
+                LabeledContent {
+                    Text(manual ? "Manual" : "Automática").foregroundStyle(.secondary)
+                } label: {
+                    HStack(spacing: DS.Space.control) {
+                        Circle().fill(bar.color).frame(width: 7, height: 7)
+                        Text(bar.label)
+                        Text(Format.percent(state.calibrationVitals.map { $0[bar] }))
+                            .font(.callout.monospaced())
+                            .monospacedDigit()
+                    }
+                }
+            }
+            if manual {
+                Button("Voltar ao automático") {
                     pendingBars = ManualBarsSelection()
                     state.clearManualBars()
                 }
             } else {
-                Text("Detecção automática.")
-                Text("Se a leitura estiver errada, escolha “Barra de HP” ou “Barra de Mana” em “Arrastar define” e arraste sobre o interior da barra, sem a moldura.")
+                Text("Se a leitura estiver errada, escolha “Barra de HP” ou “Barra de Mana” em “Arrastar define” e arraste sobre o interior da barra.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
     }
 
-    // MARK: - Preview
+    // MARK: - Reading
 
     @ViewBuilder
-    private var preview: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Leitura").font(.headline)
-            Text(state.calibrationMessage.isEmpty ? "—" : state.calibrationMessage)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            if state.calibrationFrame != nil {
-                Text(state.calibrationVitals?.summary ?? "Barras de HP e Mana não encontradas")
-                    .font(.callout)
-                    .monospacedDigit()
-            }
-            HStack(alignment: .top, spacing: 12) {
-                if let grid = state.calibrationGrid {
-                    VStack {
-                        gridImage(grid.tiles, cols: grid.cols, rows: grid.rows, player: (grid.playerCol, grid.playerRow))
-                        Text("Lido do minimapa").font(.caption)
-                    }
+    private var reading: some View {
+        Text(state.calibrationMessage.isEmpty ? "—" : state.calibrationMessage)
+            .font(.callout)
+        if let grid = state.calibrationGrid {
+            Grid(horizontalSpacing: DS.Space.card) {
+                GridRow {
+                    gridImage(grid.tiles, cols: grid.cols, rows: grid.rows, player: (grid.playerCol, grid.playerRow))
                     if let result = state.calibrationResult, let floor = state.store.cached(result.position.z) {
-                        VStack {
-                            gridImage(mapPatch(floor, around: result.position, grid: grid), cols: grid.cols, rows: grid.rows, player: (grid.playerCol, grid.playerRow))
-                            Text("Mapa na posição").font(.caption)
-                        }
+                        gridImage(mapPatch(floor, around: result.position, grid: grid), cols: grid.cols, rows: grid.rows, player: (grid.playerCol, grid.playerRow))
                     }
                 }
+                GridRow {
+                    Text("Lido do minimapa")
+                    if state.calibrationResult != nil { Text("Mapa na posição") }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            if let frame = state.calibrationFrame, let rect = state.config.minimapRect,
-               let crop = frame.image.cropping(to: frame.pixelRect(forPoints: rect.insetBy(dx: -6, dy: -6)).integral) {
+        }
+        if let frame = state.calibrationFrame, let rect = state.config.minimapRect,
+           let crop = frame.image.cropping(to: frame.pixelRect(forPoints: rect.insetBy(dx: -6, dy: -6)).integral) {
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
                 Image(decorative: crop, scale: 1)
                     .resizable()
                     .interpolation(.none)
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 300)
-                    .border(.secondary)
-                Text("Captura ampliada (com 6pt de margem) — confira se a seleção cobre só o mapa.")
+                    .frame(maxWidth: 280)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control))
+                Text("Captura ampliada, com 6 pt de margem: confira se a seleção cobre só o mapa.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -214,8 +276,9 @@ struct CalibrationView: View {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .interpolation(.none)
-                    .frame(width: 150, height: 150 * CGFloat(rows) / CGFloat(cols))
-                    .border(.secondary)
+                    .aspectRatio(CGFloat(cols) / CGFloat(rows), contentMode: .fit)
+                    .frame(maxWidth: 130)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control))
             }
         }
     }
@@ -230,84 +293,139 @@ struct CalibrationView: View {
         return out
     }
 
+    // MARK: - Ajuste fino
+
+    /// The area of the target being dragged: window points for the minimap and the game view,
+    /// capture pixels for the bars (only when selected by hand).
+    private var targetRect: Binding<CGRect?> {
+        switch target {
+        case .minimap: $state.config.minimapRect
+        case .game: $state.config.gameRect
+        case .hpBar, .manaBar:
+            Binding(
+                get: { target.bar.flatMap { state.config.vitalsAreas?[$0] } },
+                set: { new in
+                    guard let new, let bar = target.bar, var areas = state.config.vitalsAreas else { return }
+                    if bar == .hp { areas.hp = new } else { areas.mana = new }
+                    state.config.vitalsAreas = areas
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var rectEditor: some View {
+        if targetRect.wrappedValue != nil {
+            Grid(alignment: .leading, horizontalSpacing: DS.Space.control, verticalSpacing: DS.Space.control) {
+                GridRow {
+                    rectField("x", \.origin.x)
+                    rectField("y", \.origin.y)
+                }
+                GridRow {
+                    rectField("largura", \.size.width)
+                    rectField("altura", \.size.height)
+                }
+            }
+            Text(target.bar == nil ? "Em pontos da janela do Tibia." : "Em pixels da captura.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Text(target.bar == nil ? "Nenhuma área selecionada. Arraste sobre a captura." : "Barras na detecção automática. Arraste sobre uma barra para escolher à mão.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func rectField(_ title: String, _ keyPath: WritableKeyPath<CGRect, CGFloat>) -> some View {
+        let value = Binding<Double>(
+            get: { Double(targetRect.wrappedValue?[keyPath: keyPath] ?? 0) },
+            set: { new in
+                targetRect.wrappedValue?[keyPath: keyPath] = CGFloat(new.rounded())
+                if target == .minimap { state.analyzeCalibration() }
+            }
+        )
+        return HStack(spacing: DS.Space.tight) {
+            Text(title).foregroundStyle(.secondary)
+            TextField(title, value: value, format: .number.grouping(.never))
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .font(.callout.monospaced())
+                .frame(width: 56)
+            Stepper(title, value: value, step: 1)
+                .labelsHidden()
+        }
+    }
+
     // MARK: - Settings
 
-    private var rectEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Ajuste fino do minimapa (pontos)").font(.headline)
-            if state.config.minimapRect != nil {
-                rectStepper("x", \.origin.x)
-                rectStepper("y", \.origin.y)
-                rectStepper("largura", \.size.width)
-                rectStepper("altura", \.size.height)
-            } else {
-                Text("Nenhuma área selecionada").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func rectStepper(_ title: String, _ keyPath: WritableKeyPath<CGRect, CGFloat>) -> some View {
-        Stepper {
-            Text(verbatim: "\(title): \(Int(state.config.minimapRect?[keyPath: keyPath] ?? 0))").monospacedDigit()
-        } onIncrement: {
-            state.config.minimapRect?[keyPath: keyPath] += 1
-            state.analyzeCalibration()
-        } onDecrement: {
-            state.config.minimapRect?[keyPath: keyPath] -= 1
-            state.analyzeCalibration()
-        }
-    }
-
+    @ViewBuilder
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Configurações").font(.headline)
-            Toggle("Detectar tamanho do sqm automaticamente", isOn: Binding(
-                get: { state.config.tileSize == nil },
-                set: { state.config.tileSize = $0 ? nil : (state.calibrationGrid?.tileSize ?? 2) }
-            ))
-            if let size = state.config.tileSize {
-                Stepper("Pixels por sqm: \(size, specifier: "%.2f")", value: Binding(get: { size }, set: { state.config.tileSize = $0 }), in: 1...16, step: 0.25)
-            }
-            Stepper("Correção do personagem X: \(state.config.playerOffsetX)", value: $state.config.playerOffsetX, in: -5...5)
-            Stepper("Correção do personagem Y: \(state.config.playerOffsetY)", value: $state.config.playerOffsetY, in: -5...5)
-            Divider()
-            Stepper("Intervalo de leitura: \(Int(state.config.tickInterval * 1000)) ms", value: $state.config.tickInterval, in: 0.05...1, step: 0.05)
-            Stepper("Reclicar parado após: \(state.config.idleBeforeReclick, specifier: "%.1f")s", value: $state.config.idleBeforeReclick, in: 0.3...5, step: 0.1)
-            Stepper("Pular waypoint preso após: \(Int(state.config.stuckTimeout))s", value: $state.config.stuckTimeout, in: 5...120, step: 5)
-            Stepper("Margem da borda do minimapa: \(state.config.clickMargin) sqm", value: $state.config.clickMargin, in: 0...15)
-            Toggle("Trazer o Tibia para frente antes de clicar", isOn: $state.config.activateTibia)
-            Toggle("Devolver o cursor após clicar", isOn: $state.config.restoreCursor)
-            Picker("Botão de “usar”", selection: $state.config.useButton) {
-                ForEach(MouseButton.allCases, id: \.self) { Text($0.label).tag($0) }
+        Toggle("Detectar tamanho do sqm automaticamente", isOn: Binding(
+            get: { state.config.tileSize == nil },
+            set: { state.config.tileSize = $0 ? nil : (state.calibrationGrid?.tileSize ?? 2) }
+        ))
+        if let size = state.config.tileSize {
+            stepperRow("Tamanho do sqm forçado", String(format: "%.2f px", size).replacingOccurrences(of: ".", with: ","),
+                       value: Binding(get: { size }, set: { state.config.tileSize = $0 }), in: 1...16, step: 0.25)
+        }
+        stepperRow("Correção do personagem X", "\(state.config.playerOffsetX)",
+                   value: intBinding(\.playerOffsetX), in: -5...5, step: 1)
+        stepperRow("Correção do personagem Y", "\(state.config.playerOffsetY)",
+                   value: intBinding(\.playerOffsetY), in: -5...5, step: 1)
+        stepperRow("Intervalo de leitura", Format.milliseconds(state.config.tickInterval),
+                   value: $state.config.tickInterval, in: 0.05...1, step: 0.05)
+        Toggle("Trazer o Tibia para frente antes de clicar", isOn: $state.config.activateTibia)
+        Toggle("Devolver o cursor após clicar", isOn: $state.config.restoreCursor)
+        Picker("Botão de “usar”", selection: $state.config.useButton) {
+            ForEach(MouseButton.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+        stepperRow("Reclicar parado após", Format.seconds(state.config.idleBeforeReclick),
+                   value: $state.config.idleBeforeReclick, in: 0.3...5, step: 0.1)
+        stepperRow("Pular waypoint parado após", Format.seconds(state.config.stuckTimeout),
+                   value: $state.config.stuckTimeout, in: 5...120, step: 5)
+        stepperRow("Margem da borda do minimapa", "\(state.config.clickMargin) sqm",
+                   value: intBinding(\.clickMargin), in: 0...15, step: 1)
+    }
+
+    private func stepperRow(_ title: String, _ shown: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: DS.Space.tight) {
+                Text(shown).monospacedDigit()
+                Stepper(title, value: value, in: range, step: step)
+                    .labelsHidden()
             }
         }
     }
 
+    private func intBinding(_ keyPath: WritableKeyPath<BotConfig, Int>) -> Binding<Double> {
+        Binding(get: { Double(state.config[keyPath: keyPath]) }, set: { state.config[keyPath: keyPath] = Int($0) })
+    }
+
+    @ViewBuilder
     private var mapSourceSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Fonte do mapa").font(.headline)
-            Picker("Fonte", selection: Binding(
-                get: { if case .clientMinimap = state.mapSource { 1 } else { 0 } },
-                set: { state.mapSource = $0 == 0 ? .tibiaMaps : .clientMinimap(path: MapSource.defaultClientMinimapPath) }
-            )) {
-                Text("tibiamaps.io (mapa completo)").tag(0)
-                Text("Minimapa do seu cliente").tag(1)
-            }
-            .pickerStyle(.radioGroup)
-            if case .clientMinimap(let path) = state.mapSource {
-                Text(path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                Button("Escolher pasta…") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseDirectories = true
-                    panel.canChooseFiles = false
-                    panel.directoryURL = URL(fileURLWithPath: path)
-                    if panel.runModal() == .OK, let url = panel.url { state.mapSource = .clientMinimap(path: url.path) }
-                }
-                Text("Use para servidores OT ou se quiser só as áreas que você explorou.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Button("Baixar mapas novamente") { state.clearMapCache() }
-            }
+        Picker("Fonte", selection: Binding(
+            get: { if case .clientMinimap = state.mapSource { 1 } else { 0 } },
+            set: { state.mapSource = $0 == 0 ? .tibiaMaps : .clientMinimap(path: MapSource.defaultClientMinimapPath) }
+        )) {
+            Text("tibiamaps (mapa completo)").tag(0)
+            Text("Minimapa do seu cliente").tag(1)
         }
+        if case .clientMinimap(let path) = state.mapSource {
+            Text(path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            Button { chooseClientFolder(path) } label: { Label("Escolher pasta…", systemImage: "folder") }
+            Text("Use para servidores OT ou se quiser só as áreas que você explorou.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Button("Baixar mapas novamente") { state.clearMapCache() }
+        }
+    }
+
+    private func chooseClientFolder(_ path: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = URL(fileURLWithPath: path)
+        if panel.runModal() == .OK, let url = panel.url { state.mapSource = .clientMinimap(path: url.path) }
     }
 }

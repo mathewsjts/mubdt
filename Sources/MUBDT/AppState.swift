@@ -5,10 +5,37 @@ import SwiftUI
 import MUBDTCore
 import UniformTypeIdentifiers
 
+/// Who wrote a line of the Log; the Log filters by it.
+enum LogModule: String, CaseIterable {
+    case cavebot = "Cavebot"
+    case healer = "Healer"
+    case system = "Sistema"
+}
+
 struct LogLine: Identifiable {
     let id = UUID()
     let date = Date()
     let text: String
+    var module = LogModule.system
+    /// The bot couldn't do something; shown in red.
+    var isError = false
+}
+
+/// HP and Mana from the Healer's last reading, kept after it stops or loses the bars.
+struct VitalsSnapshot {
+    let hp: Double
+    let mana: Double
+    let date: Date
+}
+
+/// A hotkey the Healer pressed, for "Últimas ações".
+struct HealerAction: Identifiable {
+    let id = UUID()
+    let date: Date
+    /// Position of the rule in the list when it fired (its priority).
+    let ruleNumber: Int
+    let hotkey: String
+    let channel: HealChannel
 }
 
 @MainActor
@@ -20,8 +47,11 @@ final class AppState: ObservableObject {
         didSet {
             bot.update(script: script)
             saveCurrentScript()
+            scriptEdited = true
         }
     }
+    /// Changed since it was last opened or saved to a file.
+    @Published var scriptEdited = false
     @Published var config: BotConfig {
         didSet {
             bot.update(config: config)
@@ -38,6 +68,9 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The screen shown next to the sidebar. `open MUBDT.app --args -module healer` opens on
+    /// another screen, for screenshots.
+    @Published var module = UserDefaults.standard.string(forKey: "module").flatMap(Module.init(rawValue:)) ?? .cavebot
     @Published var status = BotStatus()
     @Published var logs: [LogLine] = []
     @Published var selection: UUID?
@@ -64,6 +97,11 @@ final class AppState: ObservableObject {
     let healer: Healer
     @Published var healerStatus = HealerStatus(state: .off)
     @Published var healerOn = false
+    @Published var lastVitals: VitalsSnapshot?
+    /// Newest first.
+    @Published var healerActions: [HealerAction] = []
+    /// When each rule last fired, to highlight it in the list.
+    @Published var ruleFiredAt: [UUID: Date] = [:]
     /// When a Healer frame last refreshed the live calibration (at most every 0.2 s).
     var lastHealerCalibrationFrame = Date.distantPast
     private(set) var store: MapStore
@@ -96,7 +134,7 @@ final class AppState: ObservableObject {
         bot.update(script: script)
         bot.update(config: config)
         bot.onStatus = { [weak self] status in self?.receive(status) }
-        bot.onLog = { [weak self] text in self?.log(text) }
+        bot.onLog = { [weak self] text in self?.log(text, module: .cavebot) }
         map.store = store
         loadFloor(map.floor)
         Task { [store] in
@@ -117,7 +155,7 @@ final class AppState: ObservableObject {
                 if store === self.store { mapLoading = nil }
             } catch {
                 mapLoading = error.localizedDescription
-                log(error.localizedDescription)
+                log(error.localizedDescription, isError: true)
             }
             map.redraw()
         }
@@ -136,7 +174,7 @@ final class AppState: ObservableObject {
         refreshPermissions()
         guard hasAccessibilityPermission else {
             Input.requestAccessibilityPermission()
-            log("Conceda a permissão de Acessibilidade para o bot clicar")
+            log("Conceda a permissão de Acessibilidade para o bot clicar", module: .cavebot, isError: true)
             return
         }
         let start = selection.flatMap { id in script.waypoints.firstIndex { $0.id == id } }
@@ -158,7 +196,7 @@ final class AppState: ObservableObject {
     /// Tells the tracker where the player is (from the map's context menu).
     func setPlayerPosition(_ p: Position) {
         bot.hint(p)
-        log("Posição definida manualmente: \(p)")
+        log("Posição definida manualmente: \(p)", module: .cavebot)
     }
 
     private func receive(_ new: BotStatus) {
@@ -176,8 +214,8 @@ final class AppState: ObservableObject {
         map.redraw()
     }
 
-    func log(_ text: String) {
-        logs.append(LogLine(text: text))
+    func log(_ text: String, module: LogModule = .system, isError: Bool = false) {
+        logs.append(LogLine(text: text, module: module, isError: isError))
         if logs.count > 500 { logs.removeFirst(logs.count - 500) }
     }
 
@@ -194,24 +232,24 @@ final class AppState: ObservableObject {
                 guard let self else { return }
                 if self.isRunning {
                     self.stop()
-                    self.log("Atalho ⌃⌥P: bot parado")
+                    self.log("Atalho ⌃⌥P: bot parado", module: .cavebot)
                 } else {
-                    self.log("Atalho ⌃⌥P: iniciando cavebot")
+                    self.log("Atalho ⌃⌥P: iniciando cavebot", module: .cavebot)
                     self.startWalking()
                 }
             }
         }
-        if hotKey == nil { log("Não consegui registrar o atalho ⌃⌥P (outro app já usa?)") }
+        if hotKey == nil { log("Não consegui registrar o atalho ⌃⌥P (outro app já usa?)", isError: true) }
 
         // ⌃⌥H only toggles the Healer; ⌃⌥P above only touches the Cavebot.
         healerHotKey = GlobalHotKey(keyCode: kVK_ANSI_H, modifiers: controlKey | optionKey) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.log(self.healerOn ? "Atalho ⌃⌥H: desligando Healer" : "Atalho ⌃⌥H: ligando Healer")
+                self.log(self.healerOn ? "Atalho ⌃⌥H: desligando Healer" : "Atalho ⌃⌥H: ligando Healer", module: .healer)
                 self.toggleHealer()
             }
         }
-        if healerHotKey == nil { log("Não consegui registrar o atalho ⌃⌥H (outro app já usa?)") }
+        if healerHotKey == nil { log("Não consegui registrar o atalho ⌃⌥H (outro app já usa?)", isError: true) }
     }
 
     // MARK: - Calibration
@@ -259,7 +297,7 @@ final class AppState: ObservableObject {
             log("Minimapa encaixado em \(Int(points.minX)), \(Int(points.minY)), \(Int(points.width))×\(Int(points.height)) pt")
         } else {
             config.minimapRect = rough
-            log("Não consegui encaixar a seleção nas bordas do minimapa; usando a seleção como está")
+            log("Não consegui encaixar a seleção nas bordas do minimapa; usando a seleção como está", isError: true)
         }
         analyzeCalibration()
     }
@@ -387,6 +425,7 @@ final class AppState: ObservableObject {
     func newScript() {
         script = Script()
         scriptURL = nil
+        scriptEdited = false
         selection = nil
     }
 
@@ -398,10 +437,11 @@ final class AppState: ObservableObject {
         do {
             script = try JSONDecoder().decode(Script.self, from: Data(contentsOf: url))
             scriptURL = url
+            scriptEdited = false
             selection = nil
             if let first = script.waypoints.first { map.goTo(first.position, zoom: nil) }
         } catch {
-            log("Erro ao abrir script: \(error.localizedDescription)")
+            log("Erro ao abrir script: \(error.localizedDescription)", module: .cavebot, isError: true)
         }
     }
 
@@ -423,9 +463,10 @@ final class AppState: ObservableObject {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(script).write(to: url)
             scriptURL = url
-            log("Script salvo em \(url.lastPathComponent)")
+            scriptEdited = false
+            log("Script salvo em \(url.lastPathComponent)", module: .cavebot)
         } catch {
-            log("Erro ao salvar: \(error.localizedDescription)")
+            log("Erro ao salvar: \(error.localizedDescription)", module: .cavebot, isError: true)
         }
     }
 }
