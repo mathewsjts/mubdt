@@ -32,7 +32,6 @@ struct CalibrationView: View {
                     ForEach(Target.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .fixedSize()
                 Text("Capture a janela e arraste um retângulo sobre o minimapa — a seleção se encaixa sozinha nas bordas do mapa. Para waypoints de ação, selecione também a área do jogo. Se as barras de HP e Mana não forem encontradas, arraste sobre o interior de cada uma.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -158,7 +157,6 @@ struct CalibrationView: View {
                 Text("Se a leitura estiver errada, escolha “Barra de HP” ou “Barra de Mana” em “Arrastar define” e arraste sobre o interior da barra, sem a moldura.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
