@@ -54,7 +54,7 @@ struct LogView: View {
     }
 }
 
-/// "00:42:18  Healer  HP 64% · Regra 3 · F2 · Magia"
+/// "00:42:18  Healer  HP 64% · Regra 3 · F2 · Cura"
 struct LogRow: View {
     let line: LogLine
     var isLast = false

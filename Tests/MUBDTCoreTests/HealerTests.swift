@@ -208,6 +208,23 @@ private let alwaysMatching = [rule(.hp, below: 101, hotkey: "2", .spell), rule(.
 }
 
 @Test func ruleSummaryWritesThresholdsAsTyped() {
-    #expect(rule(.hp, below: 60, minMana: 10, hotkey: "2", .spell).summary == "HP abaixo de 60% com Mana ≥ 10% (Magia)")
+    #expect(rule(.hp, below: 60, minMana: 10, hotkey: "2", .spell).summary == "HP abaixo de 60% com Mana ≥ 10% (Cura)")
     #expect(rule(.mana, below: 32.5, hotkey: "=", .potion).summary == "Mana abaixo de 32.5% (Poção)")
+}
+
+@Test func healingChannelIsCalledCura() {
+    #expect(HealChannel.spell.label == "Cura")
+    #expect(HealChannel.potion.label == "Poção")
+}
+
+@Test func configSavedBeforeTheCuraRenameOpensWithTheSameRulesAndChannels() throws {
+    let saved = #"{"healer":{"spellCooldown":1.5,"potionCooldown":0.8,"rules":[{"resource":"hp","below":60,"minMana":10,"hotkey":"2","channel":"spell"},{"resource":"mana","below":30,"hotkey":"=","channel":"potion"}]}}"#
+    let healer = try JSONDecoder().decode(BotConfig.self, from: Data(saved.utf8)).healer
+    #expect(healer.rules.map(\.channel) == [.spell, .potion])
+    #expect(healer.rules.map(\.hotkey) == ["2", "="])
+    #expect(healer.spellCooldown == 1.5 && healer.potionCooldown == 0.8)
+    // Saving again keeps the old value, so a config still opens in an older build.
+    let encoded = String(decoding: try JSONEncoder().encode(healer), as: UTF8.self)
+    #expect(encoded.contains(#""channel":"spell""#))
+    #expect(encoded.contains(#""spellCooldown":1.5"#))
 }

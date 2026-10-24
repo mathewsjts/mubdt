@@ -123,13 +123,13 @@ struct HealerView: View {
     private var timings: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Tempos").font(.headline)
-            secondsRow("Cooldown Magia", value: $state.config.healer.spellCooldown, range: 0...10, step: 0.1,
-                       help: "Tempo mínimo entre duas magias")
+            secondsRow("Cooldown Cura", value: $state.config.healer.spellCooldown, range: 0...10, step: 0.1,
+                       help: "Tempo mínimo entre duas magias de cura")
             secondsRow("Cooldown Poção", value: $state.config.healer.potionCooldown, range: 0...10, step: 0.1,
                        help: "Tempo mínimo entre duas poções")
             secondsRow("Intervalo de leitura", value: $state.config.healer.interval, range: 0.05...1, step: 0.05,
                        help: "De quanto em quanto tempo o Healer lê HP e Mana (mínimo 0,05 s)")
-            Text("Cada Canal tem seu cooldown: uma magia e uma poção podem disparar juntas.")
+            Text("Cada Canal tem seu cooldown: uma cura e uma poção podem disparar juntas.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -225,7 +225,7 @@ private enum CureRuleColumns {
     }
 }
 
-/// One Regra de cura: "if HP below 60% (and Mana at least 10%), press 2 — Magia".
+/// One Regra de cura: "if HP below 60% (and Mana at least 10%), press 2 — Cura".
 struct CureRuleRow: View {
     let number: Int
     @Binding var rule: CureRule
