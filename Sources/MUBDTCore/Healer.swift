@@ -9,7 +9,7 @@ public enum HealChannel: String, Codable, CaseIterable, Sendable {
 }
 
 /// "If HP is below 60% and Mana at least 10%, press 2": one entry of the Healer's ordered list.
-public struct HealRule: Codable, Equatable, Identifiable, Sendable {
+public struct CureRule: Codable, Equatable, Identifiable, Sendable {
     public enum Resource: String, Codable, CaseIterable, Sendable {
         case hp, mana
 
@@ -38,7 +38,7 @@ public struct HealRule: Codable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = HealRule()
+        let d = CureRule()
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? d.id
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
         resource = try c.decodeIfPresent(Resource.self, forKey: .resource) ?? d.resource
@@ -71,7 +71,7 @@ public struct HealRule: Codable, Equatable, Identifiable, Sendable {
 
 public struct HealerConfig: Codable, Equatable, Sendable {
     /// In priority order: the first matching rule of each Canal wins.
-    public var rules: [HealRule] = []
+    public var rules: [CureRule] = []
     /// Seconds between two uses of the same Canal.
     public var spellCooldown = 1.0
     public var potionCooldown = 1.0
@@ -83,7 +83,7 @@ public struct HealerConfig: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = HealerConfig()
-        rules = try c.decodeIfPresent([HealRule].self, forKey: .rules) ?? d.rules
+        rules = try c.decodeIfPresent([CureRule].self, forKey: .rules) ?? d.rules
         spellCooldown = try c.decodeIfPresent(Double.self, forKey: .spellCooldown) ?? d.spellCooldown
         potionCooldown = try c.decodeIfPresent(Double.self, forKey: .potionCooldown) ?? d.potionCooldown
         interval = try c.decodeIfPresent(Double.self, forKey: .interval) ?? d.interval
@@ -110,9 +110,9 @@ public struct HealerStatus: Equatable, Sendable {
     public var mana: Double?
     public var message: String
     /// Rules whose hotkey was pressed in this step.
-    public var fired: [HealRule]
+    public var fired: [CureRule]
 
-    public init(hp: Double? = nil, mana: Double? = nil, message: String = "", fired: [HealRule] = []) {
+    public init(hp: Double? = nil, mana: Double? = nil, message: String = "", fired: [CureRule] = []) {
         self.hp = hp
         self.mana = mana
         self.message = message

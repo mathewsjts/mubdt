@@ -30,11 +30,11 @@ extension AppState {
     }
 
     /// Adds a rule at the end of the list (lowest priority).
-    func addHealRule() {
-        config.healer.rules.append(HealRule())
+    func addCureRule() {
+        config.healer.rules.append(CureRule())
     }
 
-    func removeHealRule(_ id: UUID) {
+    func removeCureRule(_ id: UUID) {
         config.healer.rules.removeAll { $0.id == id }
     }
 }

@@ -26,12 +26,12 @@ private func reading(hp: Double, mana: Double) -> VitalsReading {
     VitalsReading(hp: hp / 100, mana: mana / 100, areas: anyAreas)
 }
 
-private func rule(_ resource: HealRule.Resource, below: Double, minMana: Double? = nil, hotkey: String, _ channel: HealChannel, enabled: Bool = true) -> HealRule {
-    HealRule(enabled: enabled, resource: resource, below: below, minMana: minMana, hotkey: hotkey, channel: channel)
+private func rule(_ resource: CureRule.Resource, below: Double, minMana: Double? = nil, hotkey: String, _ channel: HealChannel, enabled: Bool = true) -> CureRule {
+    CureRule(enabled: enabled, resource: resource, below: below, minMana: minMana, hotkey: hotkey, channel: channel)
 }
 
 /// A decision step with a fake keyboard and clock, and the rules in priority order.
-private func makeHealer(_ rules: [HealRule]) -> (HealerDecision, FakeKeyboard, FakeClock, HealerConfig) {
+private func makeHealer(_ rules: [CureRule]) -> (HealerDecision, FakeKeyboard, FakeClock, HealerConfig) {
     let keyboard = FakeKeyboard(), clock = FakeClock()
     var config = HealerConfig()
     config.rules = rules
@@ -163,7 +163,7 @@ private let alwaysMatching = [rule(.hp, below: 101, hotkey: "2", .spell), rule(.
     #expect(rule.enabled && rule.resource == .mana && rule.below == 40 && rule.minMana == nil && rule.hotkey == "=" && rule.channel == .potion)
 }
 
-@Test func healRulesSurviveSaving() throws {
+@Test func cureRulesSurviveSaving() throws {
     var config = BotConfig()
     config.healer.rules = [rule(.hp, below: 60, minMana: 10, hotkey: "2", .spell), rule(.mana, below: 30, hotkey: "=", .potion, enabled: false)]
     config.healer.spellCooldown = 1.2

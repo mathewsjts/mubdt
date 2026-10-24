@@ -14,7 +14,7 @@ struct HealerView: View {
             HStack {
                 Text("Regras de cura").font(.headline)
                 Spacer()
-                Button { state.addHealRule() } label: { Label("Adicionar regra", systemImage: "plus") }
+                Button { state.addCureRule() } label: { Label("Adicionar regra", systemImage: "plus") }
             }
             Text("Em cada leitura, a primeira regra ativa que casa dispara, uma por Canal: uma magia e uma poção podem sair juntas, cada uma respeitando o seu cooldown. Arraste uma regra para mudar a prioridade.")
                 .font(.callout)
@@ -87,7 +87,7 @@ struct HealerView: View {
     private var rules: some View {
         List {
             ForEach(Array(state.config.healer.rules.enumerated()), id: \.element.id) { i, rule in
-                HealRuleRow(number: i + 1, rule: binding(for: rule.id)) { state.removeHealRule(rule.id) }
+                CureRuleRow(number: i + 1, rule: binding(for: rule.id)) { state.removeCureRule(rule.id) }
             }
             .onMove { state.config.healer.moveRules(fromOffsets: $0, toOffset: $1) }
         }
@@ -101,9 +101,9 @@ struct HealerView: View {
     }
 
     /// Looks the rule up by id, so a row being removed never reads a stale index.
-    private func binding(for id: UUID) -> Binding<HealRule> {
+    private func binding(for id: UUID) -> Binding<CureRule> {
         Binding(
-            get: { state.config.healer.rules.first { $0.id == id } ?? HealRule() },
+            get: { state.config.healer.rules.first { $0.id == id } ?? CureRule() },
             set: { new in
                 guard let i = state.config.healer.rules.firstIndex(where: { $0.id == id }) else { return }
                 state.config.healer.rules[i] = new
@@ -117,9 +117,9 @@ struct HealerView: View {
 }
 
 /// One Regra de cura: "if HP below 60% (and Mana at least 10%), press 2 — Magia".
-struct HealRuleRow: View {
+struct CureRuleRow: View {
     let number: Int
-    @Binding var rule: HealRule
+    @Binding var rule: CureRule
     let remove: () -> Void
 
     var body: some View {
@@ -132,7 +132,7 @@ struct HealRuleRow: View {
                 .labelsHidden()
                 .help("Ativa")
             Picker("Recurso", selection: $rule.resource) {
-                ForEach(HealRule.Resource.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(CureRule.Resource.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .labelsHidden()
             .frame(width: 80)
