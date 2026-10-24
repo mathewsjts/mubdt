@@ -1,11 +1,13 @@
 import Foundation
 
-/// The kind of action of a Regra de cura. Each Canal has its own cooldown in Tibia, so a spell
-/// and a potion can be used at the same time, but not two of the same Canal.
+/// The kind of action of a Regra de cura. Each Canal has its own cooldown in Tibia, so a healing
+/// spell and a potion can be used at the same time, but not two of the same Canal. Shown as "Cura"
+/// (not "Magia", which the Targeting's Canal ataque would make ambiguous); the saved value stays
+/// `spell` so older configs keep opening.
 public enum HealChannel: String, Codable, CaseIterable, Sendable {
     case spell, potion
 
-    public var label: String { self == .spell ? "Magia" : "Poção" }
+    public var label: String { self == .spell ? "Cura" : "Poção" }
 }
 
 /// "If HP is below 60% and Mana at least 10%, press 2": one entry of the Healer's ordered list.
@@ -42,7 +44,7 @@ public struct CureRule: Codable, Equatable, Identifiable, Sendable {
         channel = try c.decodeIfPresent(HealChannel.self, forKey: .channel) ?? d.channel
     }
 
-    /// "HP abaixo de 60% com Mana ≥ 10% (Magia)", for the Log.
+    /// "HP abaixo de 60% com Mana ≥ 10% (Cura)", for the Log.
     public var summary: String {
         var text = "\(resource.label) abaixo de \(Percent.text(below / 100, dropsZeroDecimal: true))"
         if let minMana { text += " com Mana ≥ \(Percent.text(minMana / 100, dropsZeroDecimal: true))" }
