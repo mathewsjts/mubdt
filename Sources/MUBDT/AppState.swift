@@ -43,7 +43,11 @@ final class AppState: ObservableObject {
     @Published var mapLoading: String?
     @Published var hasScreenPermission = TibiaCapturer.hasScreenRecordingPermission
     @Published var hasAccessibilityPermission = Input.hasAccessibilityPermission
-    @Published var calibrationFrame: CapturedFrame?
+    @Published var calibrationFrame: CapturedFrame? {
+        didSet { readCalibrationVitals() }
+    }
+    /// HP and Mana read from the calibration frame (nil when the bars weren't found).
+    @Published var calibrationVitals: VitalsReading?
     @Published var calibrationGrid: MinimapGrid?
     @Published var calibrationResult: LocateResult?
     @Published var calibrationMessage = ""

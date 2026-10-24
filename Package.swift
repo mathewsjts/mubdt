@@ -26,6 +26,7 @@ let package = Package(
         .testTarget(
             name: "MUBDTCoreTests",
             dependencies: ["MUBDTCore"],
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

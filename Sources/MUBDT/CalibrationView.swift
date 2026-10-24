@@ -61,6 +61,8 @@ struct CalibrationView: View {
                 // view point → window point
                 let toPoints = { (p: CGPoint) in CGPoint(x: p.x / k / frame.scale, y: p.y / k / frame.scale) }
                 let toView = { (r: CGRect) in CGRect(x: r.minX * frame.scale * k, y: r.minY * frame.scale * k, width: r.width * frame.scale * k, height: r.height * frame.scale * k) }
+                // image pixel → view point
+                let pixelsToView = { (r: CGRect) in CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k) }
 
                 ZStack(alignment: .topLeading) {
                     Image(decorative: frame.image, scale: 1)
@@ -72,6 +74,10 @@ struct CalibrationView: View {
                     }
                     if let r = state.config.gameRect {
                         selection(toView(r), color: .green, title: "Jogo")
+                    }
+                    if let vitals = state.calibrationVitals {
+                        selection(pixelsToView(vitals.areas.hp), color: .red, title: "HP")
+                        selection(pixelsToView(vitals.areas.mana), color: .purple, title: "Mana")
                     }
                     if let r = dragRect {
                         Rectangle().stroke(Color.yellow, lineWidth: 2)
@@ -126,6 +132,11 @@ struct CalibrationView: View {
             Text(state.calibrationMessage.isEmpty ? "—" : state.calibrationMessage)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
+            if state.calibrationFrame != nil {
+                Text(state.calibrationVitals?.summary ?? "Barras de HP e Mana não encontradas")
+                    .font(.callout)
+                    .monospacedDigit()
+            }
             HStack(alignment: .top, spacing: 12) {
                 if let grid = state.calibrationGrid {
                     VStack {

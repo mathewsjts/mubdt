@@ -48,6 +48,7 @@ Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
    - Para waypoints de ação (ladder, corda, pá), escolha *Área do jogo* e selecione a área do jogo (15×11 sqm).
    - Confira o **Botão de "usar"** nas configurações. O padrão é o botão direito, que corresponde aos *Classic Controls* do Tibia. Com outro esquema de controles, troque essa opção, senão o waypoint "Usar (ladder)" não funciona.
    - Não use um zoom do minimapa em que um sqm fique menor que 1 pixel.
+   - Acima da leitura do minimapa aparecem o HP % e o Mana % lidos, e as barras encontradas ficam marcadas sobre a captura (HP em vermelho, Mana em roxo). Com **Ao vivo** ligado, acompanham os frames do bot.
    - **Abrir screenshot…** permite testar com os screenshots salvos pelo cliente, sem o jogo aberto.
    - **Salvar diagnóstico** grava a captura, o recorte do minimapa, a leitura, as permissões e o log em `~/Library/Application Support/MUBDT/diagnostics/`.
 2. **Waypoints** (aba *Mapa*):
@@ -82,6 +83,7 @@ Os scripts são JSON e ficam em `~/Library/Application Support/MUBDT/scripts`.
 Sources/MUBDTCore/      lógica sem UI
   MapStore.swift          mapas por andar (tibiamaps ou minimapa do cliente)
   MinimapReader.swift     captura → grade de sqm, detecção de escala e da cruz
+  VitalsReader.swift      captura → HP % e Mana %, detecção das barras
   Localizer.swift         casamento grade × mapa (local e global)
   Pathfinder.swift        A* sobre os custos de caminhada
   Capture.swift           ScreenCaptureKit
@@ -99,11 +101,14 @@ Testa a leitura num screenshot (por exemplo, o `window.png` de um diagnóstico) 
 swift build -c release --product mubdt-cli
 .build/release/mubdt-cli locate screenshot.png <x> <y> <largura> <altura>   # área do minimapa em pixels
 .build/release/mubdt-cli path 32369,32241,7 32416,32150,7
+.build/release/mubdt-cli vitals screenshot.png                             # HP % e Mana %
 ```
 
 Opções do `locate`:
 - `--snap`: encaixa a área nas bordas do minimapa, como na calibração.
 - `--floor <z>`: procura só nesse andar.
 - `--client`: usa o minimapa do seu cliente em vez do tibiamaps.
+
+O `vitals` encontra sozinho as barras de HP e Mana no topo da janela e imprime os percentuais e as áreas das barras em pixels (`x, y, largura, altura`). Para testar áreas escolhidas à mão, passe as do HP e depois as da Mana: `vitals screenshot.png <x> <y> <w> <h> <x> <y> <w> <h>`.
 
 Compile a CLI em release: em debug, decodificar os mapas é muito lento. Já o app deve ser aberto sempre pelo `build/MUBDT.app` (via `./scripts/build-app.sh`), não por `swift run`. Rodando pelo terminal, as permissões ficam associadas ao terminal em vez do app.

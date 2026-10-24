@@ -4,6 +4,7 @@ import MUBDTCore
 // Offline tool to test minimap reading against a screenshot of the Tibia client.
 //   mubdt-cli locate <screenshot.png> <x> <y> <w> <h> [--snap] [--client] [--floor z]
 //   mubdt-cli path <x,y,z> <x,y,z> [--client]
+//   mubdt-cli vitals <screenshot.png> [<x> <y> <w> <h> do HP <x> <y> <w> <h> da Mana]
 
 let args = Array(CommandLine.arguments.dropFirst())
 let useClient = args.contains("--client")
@@ -78,8 +79,26 @@ func run() async throws {
             print("sem caminho")
         }
 
+    case "vitals":
+        guard args.count >= 2, let image = loadCGImage(url: URL(fileURLWithPath: args[1])) else {
+            print("uso: vitals <img> [<x> <y> <w> <h> do HP <x> <y> <w> <h> da Mana]"); return
+        }
+        var areas: VitalsAreas?
+        if args.count >= 10 {
+            let n = args[2...9].compactMap(Double.init)
+            guard n.count == 8 else { print("áreas inválidas"); return }
+            areas = VitalsAreas(hp: CGRect(x: n[0], y: n[1], width: n[2], height: n[3]), mana: CGRect(x: n[4], y: n[5], width: n[6], height: n[7]))
+        }
+        let t = Date()
+        guard let reading = VitalsReader.read(image: image, areas: areas) else {
+            print("barras não encontradas"); return
+        }
+        print("HP \(String(format: "%.1f", reading.hp * 100))% área=\(reading.areas.hp)")
+        print("Mana \(String(format: "%.1f", reading.mana * 100))% área=\(reading.areas.mana)")
+        print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
+
     default:
-        print("comandos: locate, path")
+        print("comandos: locate, path, vitals")
     }
 }
 
