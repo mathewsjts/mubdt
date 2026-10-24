@@ -114,7 +114,7 @@ swift build -c release --product mubdt-cli
 .build/release/mubdt-cli locate screenshot.png <x> <y> <largura> <altura>   # área do minimapa em pixels
 .build/release/mubdt-cli path 32369,32241,7 32416,32150,7
 .build/release/mubdt-cli vitals screenshot.png                             # HP % e Mana %
-.build/release/mubdt-cli targeting screenshot.png                          # Harmonia
+.build/release/mubdt-cli targeting screenshot.png                          # Battle List, Harmonia, Criaturas e corpos
 ```
 
 Opções do `locate`:
@@ -124,8 +124,14 @@ Opções do `locate`:
 
 O `vitals` encontra sozinho as barras de HP e Mana no topo da janela e imprime os percentuais e as áreas das barras em pixels (`x, y, largura, altura`). Para testar áreas escolhidas à mão, passe as do HP e depois as da Mana: `vitals screenshot.png <x> <y> <w> <h> <x> <y> <w> <h>`.
 
-O `targeting` imprime o que o Targeting lê no screenshot. Por enquanto, a Harmonia: encontra sozinho a fileira de 5 pontos ao lado da barra de experiência e imprime quantos estão cheios e a área da fileira. Para testar uma área escolhida à mão: `targeting screenshot.png --harmonia <x>,<y>,<w>,<h>`.
+O `targeting` imprime o que o Targeting lê no screenshot, nas mesmas linhas que o "Salvar diagnóstico" do app:
+- a Battle List: as entradas de cima para baixo, com o HP %, qual é o Alvo e o retângulo clicável de cada uma;
+- a Harmonia: quantos dos 5 pontos ao lado da barra de experiência estão cheios;
+- com a Área do jogo, as Criaturas, o Alvo e os Corpos com loot, cada um pelo sqm relativo ao personagem: `(dx, dy)`, com x para o leste e y para o sul.
 
-Com `--game <x>,<y>,<w>,<h>` (a Área do jogo, 15×11 sqm, em pixels do screenshot), o `targeting` também imprime as Criaturas, o Alvo e os Corpos com loot, cada um pelo sqm relativo ao personagem: `(dx, dy)`, com x para o leste e y para o sul.
+Sem opções, encontra sozinho a Battle List e a Harmonia, e mostra a área de cada uma em pixels (`x,y largura x altura`). Opções do `targeting`, todas em pixels do screenshot:
+- `--battle-list <x>,<y>,<w>,<h>`: lê a Battle List nessa área, como a seleção à mão da Calibração.
+- `--harmonia <x>,<y>,<w>,<h>`: lê a Harmonia nessa área, também como a seleção à mão.
+- `--game <x>,<y>,<w>,<h>`: a Área do jogo (15×11 sqm); sem ela, Criaturas e corpos não são lidos.
 
 Compile a CLI em release: em debug, decodificar os mapas é muito lento. Já o app deve ser aberto sempre pelo `build/MUBDT.app` (via `./scripts/build-app.sh`), não por `swift run`. Rodando pelo terminal, as permissões ficam associadas ao terminal em vez do app.
