@@ -444,3 +444,151 @@ private let north = SqmOffset(dx: 0, dy: -1), south = SqmOffset(dx: 0, dy: 1), w
     let other = targeting.step(reading: fight([entry(0), entry(1, alvo: true)], alvoSqm: SqmOffset(dx: -2, dy: 0), position: nil), tibiaFocused: true, config: config)
     #expect(other.message == "Atacando" && other.actions.isEmpty)
 }
+
+// MARK: Loot
+
+@Test func whenTheAlvoDiesQuickLootIsPressedOnce() {
+    var (targeting, input, clock, config) = makeTargeting()
+    config.quickLootHotkey = "shift+r"
+    _ = targeting.step(reading: fight([entry(0, hp: 30, alvo: true)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    _ = targeting.step(reading: fight([entry(0, hp: 5, alvo: true)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    let died = targeting.step(reading: fight([], alvoSqm: nil), tibiaFocused: true, config: config)
+    #expect(input.keys == ["shift+r"])
+    #expect(died.actions == [.quickLoot(corpse: nil)])
+    clock.advance(0.2)
+    _ = targeting.step(reading: fight([], alvoSqm: nil), tibiaFocused: true, config: config)
+    #expect(input.keys == ["shift+r"])
+}
+
+@Test func whenTheAlvoLeavesTheScreenWithHighHPNothingIsPressed() {
+    var (targeting, input, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, hp: 90, alvo: true)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    let left = targeting.step(reading: fight([], alvoSqm: nil), tibiaFocused: true, config: config)
+    #expect(input.events.isEmpty)
+    #expect(left.actions.isEmpty)
+}
+
+/// The Área do jogo in window pixels: 15×11 sqm of 100 px, the character's sqm spanning
+/// x 800…900 and y 550…650.
+private let gameArea = CGRect(x: 100, y: 50, width: 1500, height: 1100)
+
+/// After the fight: the Battle List as given (empty by default) and the Corpos com loot on screen.
+private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], position: Position? = here) -> TargetingReading {
+    TargetingReading(battleList: battleList(entries), creatures: CreatureReading(creatures: [], target: nil), corpses: sqm, gameArea: gameArea, position: position, floor: walledFloor)
+}
+
+@Test func anAdjacentCorpseOnlyGetsQuickLoot() {
+    var (targeting, input, _, config) = makeTargeting()
+    let corpse = SqmOffset(dx: -1, dy: 1)
+    let status = targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config)
+    #expect(input.events == ["key r"])
+    #expect(status.actions == [.quickLoot(corpse: corpse)])
+    #expect(status.message == "Pegando loot")
+    #expect(status.busy)
+}
+
+@Test func aFarCorpseIsClickedToWalkThereAndLootedOnArrival() {
+    var (targeting, input, clock, config) = makeTargeting()
+    let far = SqmOffset(dx: 3, dy: 0)
+    let walk = targeting.step(reading: corpses([far]), tibiaFocused: true, config: config)
+    // The center of the sqm 3 to the east of the character's (850, 600).
+    #expect(input.events == ["click (1150, 600)"])
+    #expect(walk.actions == [.walkedToCorpse(far)])
+    #expect(walk.busy)
+    clock.advance(0.4)
+    // Two sqm walked: the corpse is next to the character.
+    let arrived = targeting.step(reading: corpses([SqmOffset(dx: 1, dy: 0)], position: here.offset(dx: 2, dy: 0)), tibiaFocused: true, config: config)
+    #expect(input.events == ["click (1150, 600)", "key r"])
+    #expect(arrived.actions == [.quickLoot(corpse: SqmOffset(dx: 1, dy: 0))])
+}
+
+@Test func aCorpseOutOfTheRadiusIsIgnored() {
+    var (targeting, input, _, config) = makeTargeting()
+    config.corpseRadius = 3
+    let status = targeting.step(reading: corpses([SqmOffset(dx: -4, dy: 2), SqmOffset(dx: 1, dy: 5)]), tibiaFocused: true, config: config)
+    #expect(input.events.isEmpty)
+    #expect(status.message == "Sem Criaturas")
+    #expect(!status.busy)
+}
+
+@Test func aCorpseWhoseRingDoesNotGoAwayIsGivenUpAfterTheAttempts() {
+    var (targeting, input, clock, config) = makeTargeting()
+    config.corpseAttempts = 2
+    let stuck = SqmOffset(dx: 0, dy: 1), next = SqmOffset(dx: 0, dy: -3)
+    let reading = corpses([stuck, next])
+    _ = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    // The ring takes a moment to go away: no second press right away.
+    let waiting = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    #expect(waiting.busy && waiting.actions.isEmpty)
+    clock.advance(0.8)
+    _ = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    #expect(input.events == ["key r", "key r"])
+    clock.advance(1)
+    let gaveUp = targeting.step(reading: reading, tibiaFocused: true, config: config)
+    #expect(gaveUp.actions == [.gaveUpCorpse(stuck), .walkedToCorpse(next)])
+    clock.advance(1)
+    // Only the given-up corpse is left: nothing to do.
+    let done = targeting.step(reading: corpses([stuck]), tibiaFocused: true, config: config)
+    #expect(done.actions.isEmpty && !done.busy)
+    #expect(input.keys == ["r", "r"])
+}
+
+@Test func aCorpseTheCharacterCannotReachIsGivenUpAfterTheAttempts() {
+    var (targeting, input, clock, config) = makeTargeting()
+    config.corpseAttempts = 2
+    let blocked = corpses([SqmOffset(dx: 3, dy: 0)])
+    _ = targeting.step(reading: blocked, tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    // Still walking: no second click right away.
+    let walking = targeting.step(reading: blocked, tibiaFocused: true, config: config)
+    #expect(walking.busy && walking.actions.isEmpty)
+    clock.advance(0.8)
+    _ = targeting.step(reading: blocked, tibiaFocused: true, config: config)
+    #expect(input.clicks == ["click (1150, 600)", "click (1150, 600)"])
+    clock.advance(1)
+    let gaveUp = targeting.step(reading: blocked, tibiaFocused: true, config: config)
+    #expect(gaveUp.actions == [.gaveUpCorpse(SqmOffset(dx: 3, dy: 0))])
+    #expect(!gaveUp.busy)
+    #expect(input.clicks.count == 2)
+}
+
+@Test func itIsBusyWhileACorpseIsPendingAndFreeOnceItsRingIsGone() {
+    var (targeting, input, clock, config) = makeTargeting()
+    let corpse = SqmOffset(dx: 2, dy: -2)
+    // The Cavebot doesn't walk away from a corpse while the player looks at another app.
+    let away = targeting.step(reading: corpses([corpse]), tibiaFocused: false, config: config)
+    #expect(away.busy && away.message == "Tibia fora de foco")
+    #expect(input.events.isEmpty)
+    #expect(targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config).busy)
+    clock.advance(0.2)
+    let looted = targeting.step(reading: corpses([]), tibiaFocused: true, config: config)
+    #expect(!looted.busy && looted.message == "Sem Criaturas")
+    #expect(!targeting.step(reading: corpses([]), tibiaFocused: false, config: config).busy)
+}
+
+@Test func aNewDeathForgetsTheCorpsesGivenUpOn() {
+    var (targeting, input, clock, config) = makeTargeting()
+    config.corpseAttempts = 1
+    let corpse = SqmOffset(dx: 1, dy: 1)
+    _ = targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config)
+    clock.advance(1)
+    #expect(targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config).actions == [.gaveUpCorpse(corpse)])
+    // Another Criatura dies on the same sqm: a new corpse.
+    _ = targeting.step(reading: fight([entry(0, hp: 10, alvo: true)], alvoSqm: corpse), tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    _ = targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config)
+    clock.advance(1)
+    let again = targeting.step(reading: corpses([corpse]), tibiaFocused: true, config: config)
+    #expect(again.actions == [.quickLoot(corpse: corpse)])
+    #expect(input.keys == ["r", "r", "r"])
+}
+
+@Test func corpsesWaitWhileThereIsACriaturaToAttack() {
+    var (targeting, input, _, config) = makeTargeting()
+    let status = targeting.step(reading: corpses([SqmOffset(dx: 1, dy: 0)], entries: [entry(0)]), tibiaFocused: true, config: config)
+    #expect(input.events == ["click 0"])
+    #expect(status.message == "Escolhendo Alvo")
+}

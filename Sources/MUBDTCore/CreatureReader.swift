@@ -34,6 +34,15 @@ struct GameGrid {
         )
     }
 
+    /// The center of `sqm` (window pixels).
+    func center(of sqm: SqmOffset) -> CGPoint {
+        let tileH = area.height / Double(Self.rows)
+        return CGPoint(
+            x: area.minX + (Double(sqm.dx + Self.columns / 2) + 0.5) * tile,
+            y: area.minY + (Double(sqm.dy + Self.rows / 2) + 0.5) * tileH
+        )
+    }
+
     /// The part of the Área do jogo inside `image`, as a buffer, with its origin in the window.
     func buffer(of image: CGImage) -> (buffer: RGBABuffer, origin: CGPoint)? {
         let visible = area.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
