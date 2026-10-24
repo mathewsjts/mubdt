@@ -41,6 +41,7 @@ Um módulo novo (Targeting, Alarmes, Loot) entra como mais uma linha da barra la
 | `CurrentCapsule()` | "ATUAL" na linha do waypoint atual; fica branca na linha selecionada. |
 | `LiveMeter` / `VitalsMeters` | HP e Mana ao vivo; `.compact` (6 pt) no painel, `.large` (10 pt) no cabeçalho, com `MeterMark` para os limites das regras. Cinza quando a leitura é antiga. `LiveMeter(label:value:color:)` serve para outro percentual (HP do Alvo). |
 | `HarmonyDots(value:)` | Harmonia do Monk: "●●●○○ 3/5", "—" sem leitura. |
+| `HarmonyRow(value:size:)` | Rótulo "Harmonia" + `HarmonyDots`: grande no cabeçalho, alinhado aos `LiveMeter`; compacto no painel. |
 | `ModuleToolbarToggle` | Liga/desliga de um módulo na toolbar, com o atalho na ajuda. |
 | `InlineNotice(tone:symbol:title:message:)` | Aviso no fluxo da tela, com botões de ação opcionais. Título diz o que houve; mensagem, o efeito e o que fazer. |
 | `ModuleHeader` | Topo de um módulo. |
@@ -50,10 +51,14 @@ Um módulo novo (Targeting, Alarmes, Loot) entra como mais uma linha da barra la
 | `.groupLabelStyle()` | Rótulo pequeno de grupo ("Waypoints"). |
 | `CodeChip(text:)` | Hotkey ou código curto ao lado de um rótulo. |
 | `HotkeyField(hotkey:)` | Campo de hotkey, vermelho quando `Input.parseHotkey` não aceita. |
+| `RulesCard` | Lista de regras de um módulo (Regras de cura, Regras de ataque): título, "Adicionar regra", cabeçalho de colunas (`RuleColumn`), linhas que se arrastam (`RuleRow`: prioridade, ativa, campos da regra, `RuleStateLabel` "● Disparou"/"Hotkey inválida") e o aviso do Chat Off. A regra conforma a `HotkeyRule`; os campos próprios vêm de um `@ViewBuilder`. |
+| `NumberRow` | "Cooldown Ataque [2,0] s ⇅": número digitado ou no stepper, preso à faixa; `unitWidth` alinha unidades diferentes. |
+| `PercentField` | "[25] %" de uma regra; a versão opcional (Mana mínima) mostra "—" vazia. |
+| `RecentActionsCard` / `RecentActionRow` | "Últimas ações": hora, o que foi feito, a hotkey (`CodeChip`) e um detalhe curto. |
 
 ## Tokens
 
-- **Cores**: cor do sistema primeiro (`.green`, `.secondary`, `Color(nsColor: .controlBackgroundColor)`). Estado sempre por `Tone` (`.neutral`, `.active`, `.attention`, `.failure`, `.notice`), que dá ponto, texto e fundo coerentes. Cor de coisa do jogo vem do tipo: `WaypointKind.color`/`.nsColor`, `VitalsBar.color`/`.meterColor`. Cor nova vai para `DS.Palette` como `Color(light:dark:)` e é usada pelo nome.
+- **Cores**: cor do sistema primeiro (`.green`, `.secondary`, `Color(nsColor: .controlBackgroundColor)`). Estado sempre por `Tone` (`.neutral`, `.active`, `.attention`, `.failure`, `.notice`), que dá ponto, texto e fundo coerentes. Cor de coisa do jogo vem do tipo: `WaypointKind.color`/`.nsColor`, `VitalsBar.color`/`.meterColor`; a Harmonia e o anel do Corpo com loot são `DS.Palette.harmony` e `.corpseRing`. Cor nova vai para `DS.Palette` como `Color(light:dark:)` e é usada pelo nome.
 - **Espaçamento** `DS.Space`: `tight` 4 (ícone↔texto), `control` 8 (entre controles), `card` 12 (dentro de cartões), `content` 16 (conteúdo, inspetor), `module` 24 (margem dos módulos).
 - **Raios** `DS.Radius`: `control` 6, `card` 8, `panel` 10; cápsulas com `Capsule()`.
 - **Tipografia** (só estilos do sistema): título do módulo `.title.bold()`; seção `.title3.bold()`; cartão e inspetor `.headline`; texto `.body`; ajuda `.callout` + `.secondary`; rótulo de grupo `.subheadline.weight(.semibold)`; cápsula e legenda `.caption`; números ao vivo, coordenadas, hotkeys e Log `.monospaced()` ou `.monospacedDigit()`.
@@ -63,7 +68,7 @@ Um módulo novo (Targeting, Alarmes, Loot) entra como mais uma linha da barra la
 ## Texto
 
 - Curto e direto, de jogador para jogador. Status diz o que está acontecendo ("Andando", "Tibia fora de foco"); botões são verbos ("Iniciar cavebot", "Limpar"); avisos dizem o efeito e o que fazer. Vermelho só quando o bot não consegue agir.
-- Termos fixos do `GLOSSARY.md`: HP, Mana, Cavebot, Healer, Regra de cura, Canal (Magia/Poção), Hotkey, Waypoint, sqm, andar.
+- Termos fixos do `GLOSSARY.md`: HP, Mana, Cavebot, Healer, Regra de cura, Canal (Cura/Poção/Ataque), Hotkey, Waypoint, sqm, andar.
 - Números por `Format`: `percent` ("78%", "—" sem leitura), `seconds` ("1,0 s"), `milliseconds` ("200 ms"), `time` ("00:42:18"), `count` ("1 regra", "5 regras"); coordenadas por `Position.description` ("32584, 32472, 7").
 
 ## Armadilhas

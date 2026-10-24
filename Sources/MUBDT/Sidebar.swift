@@ -68,13 +68,7 @@ struct LiveStatusPanel: View {
             header("Targeting", state.targetingModuleStatus)
             LiveMeter(label: "Alvo", value: state.alvoHp, color: VitalsBar.hp.meterColor)
             if let harmony = state.liveHarmony {
-                HStack(spacing: 8) {
-                    Text("Harmonia")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    HarmonyDots(value: harmony)
-                }
+                HarmonyRow(value: harmony)
             }
         }
         .padding(.top, 10)
