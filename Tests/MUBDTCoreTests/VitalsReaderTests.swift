@@ -63,3 +63,29 @@ func readsBarsInScreenshot(name: String, hp: Double) throws {
     #expect(abs(reading.hp - 1) * 100 <= 1)
     #expect(abs(reading.mana - 77.0 / 155) * 100 <= 1)
 }
+
+@Test func readsBarsSelectedRoughlyByHand() throws {
+    // A selection dragged by hand overshoots into the frame around the bars (and the icons to
+    // the right of the Mana bar); it's read as the bar it covers.
+    let image = try fixture("barras-23.24.33")
+    let found = try #require(VitalsReader.read(image: image)).areas
+    let rough = VitalsAreas(hp: found.hp.insetBy(dx: -30, dy: -4).offsetBy(dx: 10, dy: 0), mana: found.mana.insetBy(dx: -30, dy: -4).offsetBy(dx: 15, dy: 2))
+    let reading = try #require(VitalsReader.read(image: image, areas: rough))
+    #expect(abs(reading.hp - 77.0 / 155) * 100 <= 1)
+    #expect(abs(reading.mana - 1) * 100 <= 1)
+    #expect(reading.areas.hp.minX == found.hp.minX && reading.areas.hp.maxX == found.hp.maxX)
+    #expect(reading.areas.mana.minX == found.mana.minX && reading.areas.mana.maxX == found.mana.maxX)
+}
+
+@Test func rejectsGivenAreasAwayFromTheBars() throws {
+    // Areas cached from an earlier frame that are no longer on the bars (window resized, menu or
+    // login screen over them) must not produce a reading.
+    let image = try fixture("barras-23.22.32")
+    let found = try #require(VitalsReader.read(image: image)).areas
+    for dy in [-40.0, 40.0] {
+        let moved = VitalsAreas(hp: found.hp.offsetBy(dx: 0, dy: dy), mana: found.mana.offsetBy(dx: 0, dy: dy))
+        #expect(VitalsReader.read(image: image, areas: moved) == nil)
+    }
+    let gameView = VitalsAreas(hp: CGRect(x: 20, y: 60, width: 250, height: 24), mana: CGRect(x: 300, y: 60, width: 250, height: 24))
+    #expect(VitalsReader.read(image: try fixture("sem-barras"), areas: gameView) == nil)
+}

@@ -23,6 +23,8 @@ public struct BotConfig: Codable, Equatable, Sendable {
     /// HP and Mana bars selected by hand, in captured window pixels; used instead of the
     /// automatic detection when set.
     public var vitalsAreas: VitalsAreas?
+    /// Regras de cura and timings of the Healer. Whether the Healer is on is not saved.
+    public var healer = HealerConfig()
 
     public init() {}
 
@@ -42,6 +44,7 @@ public struct BotConfig: Codable, Equatable, Sendable {
         clickMargin = try c.decodeIfPresent(Int.self, forKey: .clickMargin) ?? d.clickMargin
         idleBeforeReclick = try c.decodeIfPresent(Double.self, forKey: .idleBeforeReclick) ?? d.idleBeforeReclick
         vitalsAreas = try c.decodeIfPresent(VitalsAreas.self, forKey: .vitalsAreas)
+        healer = try c.decodeIfPresent(HealerConfig.self, forKey: .healer) ?? d.healer
     }
 }
 

@@ -32,26 +32,79 @@ public enum VitalsReader {
     ///   - image: the whole client window.
     ///   - areas: bar areas already known (selected by hand or found in a previous frame); found
     ///     near the top of the window when nil.
-    /// - Returns: nil when no plausible bars are found.
+    /// - Returns: nil when no plausible bars are found. Given areas are checked too, so areas
+    ///   cached from an earlier frame give nil once they no longer show the bars (window resized,
+    ///   menu or login screen over them).
     public static func read(image: CGImage, areas: VitalsAreas? = nil) -> VitalsReading? {
         guard let areas = areas ?? findAreas(image: image),
-              let hp = fill(image: image, area: areas.hp),
-              let mana = fill(image: image, area: areas.mana)
+              let hp = measure(image: image, around: areas.hp),
+              let mana = measure(image: image, around: areas.mana),
+              // The HP bar is never empty while the character is alive and in game.
+              hp.fill > 0
         else { return nil }
-        return VitalsReading(hp: hp, mana: mana, areas: areas)
+        return VitalsReading(hp: hp.fill, mana: mana.fill, areas: VitalsAreas(hp: hp.area, mana: mana.area))
     }
 
+    /// Finds the inside of the bar around `area` (which may overshoot or fall short of it by a few
+    /// percent of its width, as a selection dragged by hand does) and measures its fill.
+    ///
     /// The fill is the saturated part of a bar and the empty part is dark gray. A column counts as
     /// filled when any of its pixels is saturated, so the fill color (green, yellow, red, blue)
     /// doesn't matter and the white "148/155" text centered on the bar doesn't hide it.
-    static func fill(image: CGImage, area: CGRect) -> Double? {
-        let area = area.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard area.width >= 10, area.height >= 1, let buffer = RGBABuffer(image: image, crop: area, rawColors: true) else { return nil }
-        var right = 0
-        for x in 0..<buffer.width where (0..<buffer.height).contains(where: { isSaturated(buffer.pixel(x, $0)) }) {
-            right = x + 1
+    /// nil when the area doesn't look like a bar: framed in gray on both ends, saturated up to the
+    /// end of the fill and dark gray after it.
+    static func measure(image: CGImage, around area: CGRect) -> (fill: Double, area: CGRect)? {
+        let area = area.integral
+        guard area.width >= 10, area.height >= 1 else { return nil }
+        let reach = max(16, Int(area.width) / 25)
+        let outer = area.insetBy(dx: CGFloat(-reach - 2), dy: 0)
+            .intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !outer.isNull, let buffer = RGBABuffer(image: image, crop: outer, rawColors: true) else { return nil }
+        let ox = Int(outer.minX), oy = Int(outer.minY)
+        let x0 = Int(area.minX) - ox, x1 = Int(area.maxX) - ox
+
+        // Ends: the frame columns, mid gray from top to bottom, nearest to each end of the area.
+        func isFrame(_ x: Int) -> Bool {
+            guard x >= 0, x < buffer.width else { return false }
+            return 5 * (0..<buffer.height).filter { isFrameGray(buffer.pixel(x, $0)) }.count >= 4 * buffer.height
         }
-        return Double(right) / Double(buffer.width)
+        guard var leftFrame = stride(from: x0 + reach, through: x0 - reach, by: -1).first(where: { isFrame($0) && isFrame($0 - 1) }),
+              var rightFrame = ((x1 - reach)...(x1 + reach)).first(where: { isFrame($0) && isFrame($0 + 1) })
+        else { return nil }
+        while isFrame(leftFrame + 1) { leftFrame += 1 }
+        while isFrame(rightFrame - 1) { rightFrame -= 1 }
+        let left = leftFrame + 1, right = rightFrame
+        guard right - left >= 10 else { return nil }
+
+        // Rows: drop the frame rows above and below the bar.
+        func isFrameRow(_ y: Int) -> Bool {
+            5 * (left..<right).filter { isFrameGray(buffer.pixel($0, y)) }.count >= 4 * (right - left)
+        }
+        var top = 0, bottom = buffer.height
+        while top < bottom && isFrameRow(top) { top += 1 }
+        while bottom > top && isFrameRow(bottom - 1) { bottom -= 1 }
+        let w = right - left, h = bottom - top
+        guard h >= 1 else { return nil }
+        func pixel(_ x: Int, _ y: Int) -> (UInt8, UInt8, UInt8) { buffer.pixel(left + x, top + y) }
+
+        var end = 0
+        var saturatedRows = [Int](repeating: 0, count: w)
+        for x in 0..<w {
+            saturatedRows[x] = (0..<h).filter { isSaturated(pixel(x, $0)) }.count
+            if saturatedRows[x] > 0 { end = x + 1 }
+        }
+        // Fill: most columns mostly saturated (the text covers a few of them).
+        let solid = saturatedRows[0..<end].filter { 4 * $0 >= h }.count
+        guard 10 * solid >= 9 * end else { return nil }
+        // Past the fill: mostly the dark gray background (the text is a small part of it).
+        var dark = 0
+        for x in end..<w {
+            for y in 0..<h where max(pixel(x, y).0, pixel(x, y).1, pixel(x, y).2) < 60 { dark += 1 }
+        }
+        guard 10 * dark >= 7 * (w - end) * h else { return nil }
+
+        let inside = CGRect(x: CGFloat(ox + left), y: CGFloat(oy + top), width: CGFloat(w), height: CGFloat(h))
+        return (Double(end) / Double(w), inside)
     }
 
     /// The bars are drawn side by side near the top of the window: HP on the left, Mana on the

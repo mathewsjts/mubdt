@@ -61,6 +61,14 @@ Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
    - **Iniciar cavebot** anda pelos waypoints, começando pelo waypoint selecionado ou pelo mais próximo.
    - **⌃⌥P**, de qualquer app (inclusive com o Tibia em foco): com o bot rodando, em qualquer modo, ele **para**; parado, ele **inicia** o cavebot. O atalho não precisa de permissão e o Tibia não recebe a tecla. Cada acionamento aparece na aba *Log*.
 
+4. **Healer** (aba *Healer*):
+   - Cadastre as **Regras de cura**: HP ou Mana abaixo de um percentual, opcionalmente com um mínimo de Mana, a hotkey que você configurou na action bar do Tibia e o Canal (magia ou poção).
+   - Em cada leitura (a cada 100 ms), cada Canal dispara no máximo a primeira regra ativa que casa, na ordem da lista, respeitando o cooldown do Canal (1 s). Uma magia e uma poção podem sair juntas; uma poção de HP acima na lista bloqueia a poção de mana na mesma leitura.
+   - **Ligar Healer** funciona com ou sem o Cavebot e usa a mesma captura. O Healer sempre abre desligado.
+   - Só aperta teclas com o Tibia em primeiro plano ("Tibia fora de foco") e nunca traz o Tibia para frente. Não aperta nada quando não lê as barras ("barras não encontradas").
+   - O Log mostra cada hotkey apertada com a regra que a disparou.
+   - Ainda não validado no jogo.
+
 > **O bot usa o mouse de verdade.** Durante o cavebot ele traz o Tibia para frente e move o cursor a cada clique (e devolve o cursor depois, se a opção estiver ligada). Enquanto ele anda, você não consegue usar o Mac normalmente. Deixe a janela do MUBDT longe do minimapa e da área do jogo, senão os cliques caem nela.
 
 ### Tipos de waypoint
@@ -89,6 +97,8 @@ Sources/MUBDTCore/      lógica sem UI
   Capture.swift           ScreenCaptureKit
   Input.swift             cliques e teclas (CGEvent)
   Cavebot.swift           loop principal
+  Healer.swift            Regras de cura e o passo de decisão do Healer
+  HealerLoop.swift        loop do Healer (captura → leitura das barras → hotkeys)
 Sources/MUBDT/          app SwiftUI (mapa, waypoints, calibração)
 Sources/mubdt-cli/      ferramenta de teste offline
 ```

@@ -38,7 +38,7 @@ struct ContentView: View {
     @ObservedObject var state: AppState
     @State private var tab = Tab.map
 
-    enum Tab { case map, calibration, log }
+    enum Tab { case map, calibration, healer, log }
 
     var body: some View {
         NavigationSplitView {
@@ -48,6 +48,7 @@ struct ContentView: View {
             switch tab {
             case .map: MapPanel(state: state, map: state.map)
             case .calibration: CalibrationView(state: state)
+            case .healer: HealerView(state: state)
             case .log: LogView(state: state)
             }
         }
@@ -56,6 +57,7 @@ struct ContentView: View {
                 Picker("", selection: $tab) {
                     Text("Mapa").tag(Tab.map)
                     Text("Calibração").tag(Tab.calibration)
+                    Text("Healer").tag(Tab.healer)
                     Text("Log").tag(Tab.log)
                 }
                 .pickerStyle(.segmented)

@@ -25,6 +25,7 @@ final class AppState: ObservableObject {
     @Published var config: BotConfig {
         didSet {
             bot.update(config: config)
+            healer.update(config: config)
             if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "botConfig") }
             if config.vitalsAreas != oldValue.vitalsAreas { readCalibrationVitals() }
         }
@@ -57,8 +58,12 @@ final class AppState: ObservableObject {
     @Published var scriptURL: URL?
 
     let map = MapController()
-    /// One capture source for every module that reads the screen (Cavebot, Calibração).
-    let frames = FrameSource()
+    /// One capture source for every module that reads the screen (Cavebot, Healer, Calibração).
+    let frames: FrameSource
+    /// Independent of the Cavebot and of the map source; always opens off.
+    let healer: Healer
+    @Published var healerStatus = HealerStatus(message: "Desligado")
+    @Published var healerOn = false
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?
@@ -70,9 +75,13 @@ final class AppState: ObservableObject {
         script = (try? Data(contentsOf: Self.supportDirectory.appendingPathComponent("current-script.json")))
             .flatMap { try? JSONDecoder().decode(Script.self, from: $0) } ?? Script()
         store = MapStore(source: .tibiaMaps, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
+        let frames = FrameSource()
+        self.frames = frames
+        healer = Healer(frames: frames)
         bot = Cavebot(store: store, frames: frames)
         rebuildStore()
         installHotkey()
+        setUpHealer()
     }
 
     // MARK: - Maps
