@@ -56,6 +56,8 @@ final class AppState: ObservableObject {
     @Published var scriptURL: URL?
 
     let map = MapController()
+    /// One capture source for every module that reads the screen (Cavebot, Calibração).
+    let frames = FrameSource()
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?
@@ -67,7 +69,7 @@ final class AppState: ObservableObject {
         script = (try? Data(contentsOf: Self.supportDirectory.appendingPathComponent("current-script.json")))
             .flatMap { try? JSONDecoder().decode(Script.self, from: $0) } ?? Script()
         store = MapStore(source: .tibiaMaps, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
-        bot = Cavebot(store: store)
+        bot = Cavebot(store: store, frames: frames)
         rebuildStore()
         installHotkey()
     }
@@ -77,7 +79,7 @@ final class AppState: ObservableObject {
     private func rebuildStore() {
         bot.stop()
         store = MapStore(source: mapSource, cacheDirectory: Self.supportDirectory.appendingPathComponent("maps"))
-        bot = Cavebot(store: store)
+        bot = Cavebot(store: store, frames: frames)
         bot.update(script: script)
         bot.update(config: config)
         bot.onStatus = { [weak self] status in self?.receive(status) }
@@ -195,7 +197,7 @@ final class AppState: ObservableObject {
         if !hasScreenPermission { TibiaCapturer.requestScreenRecordingPermission() }
         Task {
             do {
-                calibrationFrame = try await bot.captureOnce()
+                calibrationFrame = try await frames.frame(maxAge: 0)
                 calibrationMessage = ""
                 analyzeCalibration()
             } catch {
@@ -279,7 +281,7 @@ final class AppState: ObservableObject {
                 "lastClickTarget: \(status.clickTarget?.description ?? "nil")",
             ]
             do {
-                let frame = try await bot.captureOnce()
+                let frame = try await frames.frame(maxAge: 0)
                 lines.append("frame: image=\(frame.image.width)x\(frame.image.height) windowFrame=\(frame.windowFrame) scale=\(frame.scale) pid=\(frame.pid)")
                 try? writePNG(frame.image, to: dir.appendingPathComponent("window.png"))
                 for (name, rect) in [("minimap", config.minimapRect), ("game", config.gameRect)] {

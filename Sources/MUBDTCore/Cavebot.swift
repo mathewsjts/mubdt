@@ -69,7 +69,7 @@ public final class Cavebot: @unchecked Sendable {
     public var onStatus: (@MainActor (BotStatus) -> Void)?
     public var onLog: (@MainActor (String) -> Void)?
 
-    private let capturer = TibiaCapturer()
+    private let frames: FrameSource
     private let localizer = Localizer()
     private let lock = NSLock()
     private var script = Script()
@@ -92,8 +92,9 @@ public final class Cavebot: @unchecked Sendable {
     private var lastLog = ""
     private var lastTileSize: Double?
 
-    public init(store: MapStore) {
+    public init(store: MapStore, frames: FrameSource = FrameSource()) {
         self.store = store
+        self.frames = frames
     }
 
     public var isRunning: Bool { lock.withLock { loop != nil } }
@@ -126,10 +127,6 @@ public final class Cavebot: @unchecked Sendable {
             return loop
         }
         task?.cancel()
-    }
-
-    public func captureOnce() async throws -> CapturedFrame {
-        try await capturer.capture()
     }
 
     /// Reads and locates one frame without touching the loop state (calibration screen).
@@ -170,7 +167,8 @@ public final class Cavebot: @unchecked Sendable {
         var status = BotStatus(mode: mode, position: position, waypointIndex: max(0, index))
         let frame: CapturedFrame
         do {
-            frame = try await capturer.capture()
+            // Half a tick: another module's recent frame is reused, but never one from the previous tick.
+            frame = try await frames.frame(maxAge: config.tickInterval / 2)
         } catch {
             status.message = error.localizedDescription
             await publish(status)
