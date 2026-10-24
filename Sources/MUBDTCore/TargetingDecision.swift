@@ -203,6 +203,18 @@ public struct TargetingDecision {
         /// Last place the Alvo was seen.
         var place: Place?
         var pathChecked = false
+        /// The Alvo's row and the size of the Battle List the last time it was marked.
+        var row: Int
+        var entryCount: Int
+
+        /// Whether the Alvo's entry is still in the Battle List after its marker went away (Esc,
+        /// Tibia lost the target): the list didn't shrink and its row still holds its HP. The
+        /// Battle List has no names, so an entry that left while another came in at its row with
+        /// the same HP looks like it stayed.
+        func isStillListed(in entries: [BattleListEntry]) -> Bool {
+            entries.count >= entryCount && entries.indices.contains(row)
+                && abs(entries[row].hp - lastHp) <= TargetingDecision.hpNoise
+        }
     }
 
     struct CorpseTries {
@@ -220,6 +232,8 @@ public struct TargetingDecision {
     static let deathHp = 0.5
     /// Seconds to wait after a Quick Loot for the rings to go away before pressing it again.
     static let lootWait: TimeInterval = 1
+    /// HP (0…1) the reading wobbles by: a drop of a point or more counts as damage.
+    static let hpNoise = 0.01
 
     /// - Parameters:
     ///   - keyboard: presses a hotkey; false when it couldn't.
@@ -262,7 +276,7 @@ public struct TargetingDecision {
         if let alvoRow {
             let alvo = entries[alvoRow]
             var isIgnored = isIgnoredAlvo(row: alvoRow, sqm: alvoSqm, position: reading.position)
-            if !isIgnored, let reason = track(alvo, sqm: alvoSqm, reading: reading, noDamageTimeout: config.noDamageTimeout, now: now) {
+            if !isIgnored, let reason = track(alvo, row: alvoRow, of: entries, sqm: alvoSqm, reading: reading, noDamageTimeout: config.noDamageTimeout, now: now) {
                 status.actions.append(.ignored(sqm: alvoSqm, reason: reason))
                 if let place = fight?.place { ignored.append(IgnoredPlace(place: place, until: now + config.ignoredDuration)) }
                 isIgnored = true
@@ -283,7 +297,8 @@ public struct TargetingDecision {
 
         // The Alvo left the Battle List in the middle of a fight: with its HP low, it died. Its
         // corpse may lie where one was given up on, so every corpse gets its attempts again.
-        if fight != nil, let lastAlvoHp, lastAlvoHp <= Self.deathHp {
+        // Unmarked but still listed, it didn't die.
+        if let fight, !fight.isStillListed(in: entries), let lastAlvoHp, lastAlvoHp <= Self.deathHp {
             corpseTries = [:]
             givenUpCorpses = []
             if keyboard(config.quickLootHotkey) {
@@ -461,8 +476,10 @@ public struct TargetingDecision {
     }
 
     /// Follows the fight with the Alvo; returns why it must be ignored, if it must.
-    private mutating func track(_ alvo: BattleListEntry, sqm: SqmOffset?, reading: TargetingReading, noDamageTimeout: TimeInterval, now: Date) -> IgnoreReason? {
-        var fight = self.fight ?? Fight(lastHp: alvo.hp, lastDrop: now)
+    private mutating func track(_ alvo: BattleListEntry, row: Int, of entries: [BattleListEntry], sqm: SqmOffset?, reading: TargetingReading, noDamageTimeout: TimeInterval, now: Date) -> IgnoreReason? {
+        var fight = self.fight ?? Fight(lastHp: alvo.hp, lastDrop: now, row: row, entryCount: entries.count)
+        fight.row = row
+        fight.entryCount = entries.count
         defer { self.fight = fight }
         if let sqm { fight.place = Place(sqm, position: reading.position) }
         // The A* runs once per fight, as soon as the Alvo's sqm and the character's are known.
@@ -472,7 +489,7 @@ public struct TargetingDecision {
             if Pathfinder.findPath(on: floor, from: position, to: goal) == nil { return .noPath }
         }
         // A drop of a point or more counts as damage; less is the reading's noise.
-        if alvo.hp < fight.lastHp - 0.01 { fight.lastDrop = now }
+        if alvo.hp < fight.lastHp - Self.hpNoise { fight.lastDrop = now }
         fight.lastHp = alvo.hp
         if now.timeIntervalSince(fight.lastDrop) >= noDamageTimeout { return .noDamage }
         return nil

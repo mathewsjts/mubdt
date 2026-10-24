@@ -609,3 +609,23 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     #expect(waiting.busy)
     #expect(input.keys == ["esc", "r"])
 }
+
+@Test func anAlvoUnmarkedWhileStillInTheBattleListDidNotDie() {
+    var (targeting, input, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, hp: 30, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    _ = targeting.step(reading: fight([entry(0, hp: 5, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    // Esc, or Tibia lost the target: the entry is still listed with its low HP.
+    let unmarked = targeting.step(reading: fight([entry(0, hp: 5), entry(1)], alvoSqm: nil), tibiaFocused: true, config: config)
+    #expect(!input.keys.contains("r"))
+    #expect(unmarked.actions == [.attacked(row: 0)])
+}
+
+@Test func anAlvoThatLeavesTheBattleListWithLowHPDiedEvenWithOtherCriaturasLeft() {
+    var (targeting, input, clock, config) = makeTargeting()
+    _ = targeting.step(reading: fight([entry(0, hp: 5, alvo: true), entry(1)], alvoSqm: reachable), tibiaFocused: true, config: config)
+    clock.advance(0.2)
+    let died = targeting.step(reading: fight([entry(0)], alvoSqm: nil), tibiaFocused: true, config: config)
+    #expect(died.actions == [.quickLoot(corpse: nil), .attacked(row: 0)])
+    #expect(input.keys == ["r"])
+}
