@@ -42,6 +42,11 @@ enum DS {
         /// Cards, lists and the inspector (white in light mode).
         static let content = Color(nsColor: .controlBackgroundColor)
         static let tertiary = Color(nsColor: .tertiaryLabelColor)
+        /// The full dots of the Harmonia, orange as in the client; also its area in the Calibração.
+        static let harmony = Color.orange
+        /// The dotted ring the client draws on a Corpo com loot, over the capture in the Calibração
+        /// (the same in both themes: it's drawn over the game).
+        static let corpseRing = Color(red: 0.75, green: 0.9, blue: 1)
     }
 }
 

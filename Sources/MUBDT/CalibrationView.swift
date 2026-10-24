@@ -228,7 +228,7 @@ struct CalibrationView: View {
             }
             if let harmony = readout.harmony {
                 let manual = state.config.targeting.harmonyArea != nil
-                selection(pixelsToView(harmony.area), color: .orange,
+                selection(pixelsToView(harmony.area), color: DS.Palette.harmony,
                           title: "Harmonia \(harmony.harmony)/\(HarmonyReader.dots)" + (manual ? " (manual)" : ""))
             }
             if let creatures = readout.creatures {
@@ -244,7 +244,7 @@ struct CalibrationView: View {
                 if let r = readout.rect(of: sqm) {
                     let v = pixelsToView(r.insetBy(dx: r.width * 0.15, dy: r.height * 0.15))
                     Circle()
-                        .stroke(Color(red: 0.75, green: 0.9, blue: 1), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+                        .stroke(DS.Palette.corpseRing, style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
                         .frame(width: v.width, height: v.height)
                         .offset(x: v.minX, y: v.minY)
                         .help("Corpo com loot em \(sqm.description)")

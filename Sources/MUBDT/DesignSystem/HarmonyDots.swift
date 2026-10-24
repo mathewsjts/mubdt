@@ -30,6 +30,6 @@ struct HarmonyDots: View {
 
     private func fill(_ i: Int) -> Color {
         guard let value else { return DS.Palette.meterTrack }
-        return i < value ? .orange : DS.Palette.meterTrack
+        return i < value ? DS.Palette.harmony : DS.Palette.meterTrack
     }
 }
