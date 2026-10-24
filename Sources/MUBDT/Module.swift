@@ -4,7 +4,7 @@ import MUBDTCore
 /// A screen in the sidebar. Modules act in the game; tools support them. A new module is one
 /// more case here plus its screen in `ContentView`.
 enum Module: String, CaseIterable, Identifiable {
-    case cavebot, healer, calibration, log
+    case cavebot, healer, targeting, calibration, log
 
     enum Group { case modules, tools }
 
@@ -12,7 +12,7 @@ enum Module: String, CaseIterable, Identifiable {
 
     var group: Group {
         switch self {
-        case .cavebot, .healer: .modules
+        case .cavebot, .healer, .targeting: .modules
         case .calibration, .log: .tools
         }
     }
@@ -21,6 +21,7 @@ enum Module: String, CaseIterable, Identifiable {
         switch self {
         case .cavebot: "Cavebot"
         case .healer: "Healer"
+        case .targeting: "Targeting"
         case .calibration: "Calibração"
         case .log: "Log"
         }
@@ -30,6 +31,7 @@ enum Module: String, CaseIterable, Identifiable {
         switch self {
         case .cavebot: "map"
         case .healer: "cross.case.fill"
+        case .targeting: "target"
         case .calibration: "viewfinder"
         case .log: "list.bullet.rectangle"
         }
@@ -55,6 +57,7 @@ extension AppState {
         switch module {
         case .cavebot: cavebotStatus
         case .healer: healerModuleStatus
+        case .targeting: targetingModuleStatus
         case .calibration, .log: nil
         }
     }
@@ -105,6 +108,10 @@ extension AppState {
             return parts.joined(separator: " · ")
         case .healer:
             let rules = config.healer.rules
+            let active = rules.filter(\.enabled).count
+            return Format.count(rules.count, "regra", "regras") + " · " + Format.count(active, "ativa", "ativas")
+        case .targeting:
+            let rules = config.targeting.rules
             let active = rules.filter(\.enabled).count
             return Format.count(rules.count, "regra", "regras") + " · " + Format.count(active, "ativa", "ativas")
         case .calibration:

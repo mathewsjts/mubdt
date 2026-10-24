@@ -6,7 +6,7 @@ extension AppState {
         healer.update(config: config)
         healer.onStatus = { [weak self] status in self?.receiveHealerStatus(status) }
         healer.onLog = { [weak self] text in self?.log(text, module: .healer) }
-        healer.onFrame = { [weak self] frame in self?.receiveHealerFrame(frame) }
+        healer.onFrame = { [weak self] frame in self?.receiveLiveFrame(frame) }
     }
 
     /// Keeps the last reading and the hotkeys pressed, for the meters and "Últimas ações".
@@ -25,13 +25,14 @@ extension AppState {
         if healerActions.count > 50 { healerActions.removeLast(healerActions.count - 50) }
     }
 
-    /// With "Ao vivo" on and the Cavebot stopped, the Healer's frames keep the Calibração
-    /// readout live (the Cavebot's frames, which also bring the minimap, take precedence).
-    private func receiveHealerFrame(_ frame: CapturedFrame) {
+    /// With "Ao vivo" on and the Cavebot stopped, the Healer's and the Targeting's frames keep
+    /// the Calibração readout live (the Cavebot's frames, which also bring the minimap, take
+    /// precedence).
+    func receiveLiveFrame(_ frame: CapturedFrame) {
         guard liveCalibration, calibrationFrame != nil, !bot.isRunning,
-              Date().timeIntervalSince(lastHealerCalibrationFrame) >= 0.2
+              Date().timeIntervalSince(lastLiveCalibrationFrame) >= 0.2
         else { return }
-        lastHealerCalibrationFrame = Date()
+        lastLiveCalibrationFrame = Date()
         calibrationFrame = frame
     }
 

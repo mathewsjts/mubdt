@@ -106,6 +106,13 @@ func readsEntriesInScreenshot(name: String, hp: [Double], isAlvo: [Bool]) throws
     #expect(BattleListReader.read(image: image, area: CGRect(x: 1000, y: 1000, width: 300, height: 300)) == nil)
 }
 
+@Test func anEntryCutByTheBottomOfTheImageIsNotRead() throws {
+    // The top strip of "13.35.22" ends right below the name of the first entry, at the top of
+    // its HP bar; looking for the rest of the bar read past the last row and crashed.
+    let reading = try #require(BattleListReader.read(image: try fixture("harmonia-13.35.22")))
+    #expect(reading.entries.isEmpty)
+}
+
 /// A Battle List fixture from below its header (at y 36…58), with the entries only.
 private func belowHeader(_ name: String) throws -> CGImage {
     let image = try fixture(name)

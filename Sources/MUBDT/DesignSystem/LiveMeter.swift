@@ -10,7 +10,8 @@ struct MeterMark: Identifiable {
     let help: String
 }
 
-/// "HP ▬▬▬▬▬░░ 78%": HP or Mana read live. Gray when the reading is old, "—" without one.
+/// "HP ▬▬▬▬▬░░ 78%": HP or Mana read live, or another percentage such as the Alvo's HP
+/// ("Alvo ▬▬▬░░░ 45%"). Gray when the reading is old, "—" without one.
 struct LiveMeter: View {
     enum Size {
         /// 6 pt, in the status panel.
@@ -19,20 +20,39 @@ struct LiveMeter: View {
         case large
     }
 
-    let bar: VitalsBar
+    let label: String
     /// 0…1; nil without a reading.
     let value: Double?
+    /// The fill for a value.
+    let color: (Double) -> Color
     var stale = false
     var marks: [MeterMark] = []
     var size: Size = .compact
+    /// Wider for a label longer than "HP" or "Mana".
+    var labelWidth: CGFloat?
+
+    init(bar: VitalsBar, value: Double?, stale: Bool = false, marks: [MeterMark] = [], size: Size = .compact) {
+        self.init(label: bar.label, value: value, color: bar.meterColor, stale: stale, marks: marks, size: size)
+    }
+
+    init(label: String, value: Double?, color: @escaping (Double) -> Color, stale: Bool = false,
+         marks: [MeterMark] = [], size: Size = .compact, labelWidth: CGFloat? = nil) {
+        self.label = label
+        self.value = value
+        self.color = color
+        self.stale = stale
+        self.marks = marks
+        self.size = size
+        self.labelWidth = labelWidth
+    }
 
     var body: some View {
         let large = size == .large
         HStack(spacing: large ? 10 : 8) {
-            Text(bar.label)
+            Text(label)
                 .font((large ? Font.callout : .caption).weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: large ? 40 : 34, alignment: .leading)
+                .frame(width: labelWidth ?? (large ? 40 : 34), alignment: .leading)
             MeterBar(fraction: value ?? 0, color: fill, height: large ? 10 : 6, marks: marks)
             Text(Format.percent(value))
                 .font(large ? .title3.monospaced().weight(.semibold) : .caption.monospaced())
@@ -41,12 +61,12 @@ struct LiveMeter: View {
                 .frame(width: large ? 54 : 34, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(bar.label) \(Format.percent(value))")
+        .accessibilityLabel("\(label) \(Format.percent(value))")
     }
 
     private var fill: Color {
         guard let value, !stale else { return DS.Palette.tertiary }
-        return bar.meterColor(value)
+        return color(value)
     }
 }
 

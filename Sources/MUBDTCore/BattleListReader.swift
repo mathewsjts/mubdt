@@ -156,7 +156,7 @@ public enum BattleListReader {
                     var inner = y
                     while inner < limit && hasLine(inner + 1, like: run) { inner += 1 }
                     var bottom = inner + 1
-                    while bottom <= limit && !hasLine(bottom, like: run)
+                    while bottom <= limit && bottom < ys.upperBound && !hasLine(bottom, like: run)
                         && isBlack(run.lowerBound, bottom) && isBlack(run.upperBound, bottom) { bottom += 1 }
                     guard bottom <= limit, bottom < ys.upperBound, hasLine(bottom, like: run), bottom - inner >= 3 else { continue }
                     while hasLine(bottom + 1, like: run) { bottom += 1 }

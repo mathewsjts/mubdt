@@ -1,7 +1,7 @@
 import SwiftUI
 import MUBDTCore
 
-/// Modules and tools, with the live state of the Cavebot and the Healer at the bottom.
+/// Modules and tools, with the live state of the Cavebot, the Healer and the Targeting at the bottom.
 struct AppSidebar: View {
     @ObservedObject var state: AppState
 
@@ -34,7 +34,8 @@ struct AppSidebar: View {
     }
 }
 
-/// Cavebot (state, message, position) and Healer (state, HP, Mana), always in sight.
+/// Cavebot (state, message, position), Healer (state, HP, Mana) and Targeting (state, Alvo,
+/// Harmonia), always in sight.
 struct LiveStatusPanel: View {
     @ObservedObject var state: AppState
 
@@ -63,6 +64,18 @@ struct LiveStatusPanel: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VitalsMeters(vitals: state.vitalsDisplay(at: context.date))
             }
+            Divider()
+            header("Targeting", state.targetingModuleStatus)
+            LiveMeter(label: "Alvo", value: state.alvoHp, color: VitalsBar.hp.meterColor)
+            if let harmony = state.liveHarmony {
+                HStack(spacing: 8) {
+                    Text("Harmonia")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    HarmonyDots(value: harmony)
+                }
+            }
         }
         .padding(.top, 10)
         .padding([.horizontal, .bottom], DS.Space.card)
@@ -71,11 +84,19 @@ struct LiveStatusPanel: View {
         .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
     }
 
+    /// The module and its status on one line; the status goes under the title when it doesn't fit
+    /// ("Todas as Criaturas ignoradas", a narrow sidebar) instead of being cut.
     private func header(_ title: String, _ status: ModuleStatus) -> some View {
-        HStack(spacing: 6) {
-            Text(title).font(.callout.weight(.semibold))
-            Spacer(minLength: 0)
-            StatusCapsule(status: status)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                Text(title).font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
+                StatusCapsule(status: status).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
+                Text(title).font(.callout.weight(.semibold))
+                StatusCapsule(status: status)
+            }
         }
     }
 }

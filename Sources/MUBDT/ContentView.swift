@@ -1,8 +1,8 @@
 import SwiftUI
 import MUBDTCore
 
-/// The window: modules in the sidebar, the selected screen in the detail. The Cavebot and Healer
-/// controls (toolbar) and their state (sidebar panel) are visible on every screen.
+/// The window: modules in the sidebar, the selected screen in the detail. The Cavebot, Healer and
+/// Targeting controls (toolbar) and their state (sidebar panel) are visible on every screen.
 struct ContentView: View {
     @ObservedObject var state: AppState
     @State private var columns = NavigationSplitViewVisibility.all
@@ -51,6 +51,7 @@ struct ContentView: View {
         switch state.module {
         case .cavebot: CavebotView(state: state, showInspector: $showInspector)
         case .healer: HealerView(state: state)
+        case .targeting: TargetingView(state: state)
         case .calibration: CalibrationView(state: state)
         case .log: LogView(state: state)
         }
@@ -65,8 +66,8 @@ struct ContentView: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             CavebotControls(state: state)
-            HealerToolbarToggle(state: state)
-            TargetingToolbarToggle(state: state)
+            ModuleToolbarToggle(module: .healer, isOn: state.healerBinding, shortcut: "⌃⌥H")
+            ModuleToolbarToggle(module: .targeting, isOn: state.targetingBinding, shortcut: "⌃⌥T")
             if state.module == .cavebot {
                 Button { showInspector.toggle() } label: { Label("Inspetor", systemImage: "sidebar.right") }
                     .help(showInspector ? "Ocultar inspetor" : "Mostrar inspetor")
@@ -131,40 +132,25 @@ struct CavebotControls: View {
     }
 }
 
-struct HealerToolbarToggle: View {
-    @ObservedObject var state: AppState
+/// "✚ Healer ⏻": a module's on/off in the toolbar, visible on every screen.
+struct ModuleToolbarToggle: View {
+    let module: Module
+    @Binding var isOn: Bool
+    /// "⌃⌥H"
+    let shortcut: String
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: Module.healer.symbol)
-                .foregroundStyle(state.healerOn ? Color.green : .secondary)
-            Text("Healer")
-            Toggle("Healer", isOn: state.healerBinding)
+            Image(systemName: module.symbol)
+                .foregroundStyle(isOn ? Color.green : .secondary)
+            Text(module.title)
+            Toggle(module.title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
         }
         .padding(.horizontal, 6)
-        .help("Liga e desliga o Healer (⌃⌥H)")
-    }
-}
-
-/// Minimal on/off of the Targeting until its tab exists (ticket 09).
-struct TargetingToolbarToggle: View {
-    @ObservedObject var state: AppState
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "target")
-                .foregroundStyle(state.targetingOn ? Color.green : .secondary)
-            Text("Targeting")
-            Toggle("Targeting", isOn: state.targetingBinding)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-        }
-        .padding(.horizontal, 6)
-        .help(state.targetingOn ? "Targeting: \(state.targetingStatus.message) (⌃⌥T)" : "Liga e desliga o Targeting (⌃⌥T)")
+        .help("Liga e desliga o \(module.title) (\(shortcut))")
     }
 }
 
@@ -177,6 +163,8 @@ struct CompactStatus: View {
         HStack(spacing: 10) {
             StatusDot(tone: state.cavebotStatus.tone)
                 .help("Cavebot: \(state.cavebotStatus.text)")
+            StatusDot(tone: state.targetingModuleStatus.tone)
+                .help("Targeting: \(state.targetingModuleStatus.text)")
             ForEach(VitalsBar.allCases, id: \.self) { bar in
                 HStack(spacing: DS.Space.tight) {
                     Text(bar.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)

@@ -13,12 +13,26 @@ struct CalibrationView: View {
         case game = "Área do jogo (15×11 sqm)"
         case hpBar = "Barra de HP"
         case manaBar = "Barra de Mana"
+        case battleList = "Battle List"
+        case harmony = "Harmonia"
+
+        /// The segment of "Arrastar define": short, so the six fit next to the inspector.
+        var segment: String {
+            switch self {
+            case .game: "Área do jogo"
+            case .hpBar: "HP"
+            case .manaBar: "Mana"
+            case .minimap, .battleList, .harmony: rawValue
+            }
+        }
 
         var hint: String {
             switch self {
             case .minimap: "Arraste um retângulo aproximado: a seleção se encaixa nas bordas do minimapa."
-            case .game: "Selecione os 15×11 sqm da área do jogo, usados pelos waypoints de ação."
+            case .game: "Selecione os 15×11 sqm da área do jogo, usados pelos waypoints de ação e pelo Targeting."
             case .hpBar, .manaBar: "Arraste sobre o interior da barra, sem a moldura."
+            case .battleList: "Arraste em volta da janela da Battle List, do título até a última entrada."
+            case .harmony: "Arraste em volta dos 5 pontos da Harmonia, ao lado da barra de experiência."
             }
         }
 
@@ -26,9 +40,20 @@ struct CalibrationView: View {
             switch self {
             case .hpBar: .hp
             case .manaBar: .mana
-            case .minimap, .game: nil
+            case .minimap, .game, .battleList, .harmony: nil
             }
         }
+
+        var targetingArea: TargetingArea? {
+            switch self {
+            case .battleList: .battleList
+            case .harmony: .harmony
+            case .minimap, .game, .hpBar, .manaBar: nil
+            }
+        }
+
+        /// Areas stored in captured pixels; the others are in window points.
+        var inPixels: Bool { bar != nil || targetingArea != nil }
     }
 
     var body: some View {
@@ -55,15 +80,15 @@ struct CalibrationView: View {
                 Button { state.openCalibrationScreenshot() } label: { Label("Abrir screenshot…", systemImage: "folder") }
                     .help("Testa a leitura com um screenshot salvo pelo cliente")
                 Button { state.saveDiagnostics() } label: { Label("Salvar diagnóstico", systemImage: "square.and.arrow.down") }
-                    .help("Salva a captura, a leitura do minimapa e das barras de HP e Mana e o log numa pasta")
+                    .help("Salva a captura, as leituras do minimapa, das barras de HP e Mana e do Targeting e o log numa pasta")
                 Spacer(minLength: 0)
                 Toggle("Ao vivo", isOn: $state.liveCalibration)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .help("Atualiza a captura com os frames do Cavebot ou do Healer enquanto rodam")
+                    .help("Atualiza a captura com os frames do Cavebot, do Healer ou do Targeting enquanto rodam")
             }
             Picker("Arrastar define", selection: $target) {
-                ForEach(Target.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(Target.allCases, id: \.self) { Text($0.segment).tag($0) }
             }
             .pickerStyle(.segmented)
             .fixedSize()
@@ -99,6 +124,7 @@ struct CalibrationView: View {
                         selection(toView(r), color: .green, title: "Jogo · 15×11 sqm")
                     }
                     vitalsOverlay(pixelsToView)
+                    targetingOverlay(pixelsToView)
                     if let r = dragRect {
                         selection(r, color: .yellow, title: "Nova seleção", dashed: true)
                     }
@@ -121,6 +147,8 @@ struct CalibrationView: View {
                             case .game: state.config.gameRect = rect
                             case .hpBar: state.setBarSelection(.hp, rect, pending: &pendingBars)
                             case .manaBar: state.setBarSelection(.mana, rect, pending: &pendingBars)
+                            case .battleList: state.setTargetingSelection(.battleList, rect)
+                            case .harmony: state.setTargetingSelection(.harmony, rect)
                             }
                             dragRect = nil
                         }
@@ -182,6 +210,126 @@ struct CalibrationView: View {
         }
     }
 
+    // MARK: - Targeting
+
+    /// What the Targeting reads: the Battle List and its entries (the Alvo in red), the Harmonia,
+    /// the Criaturas on their sqm (the Alvo's in red) and the Corpos com loot.
+    @ViewBuilder
+    private func targetingOverlay(_ pixelsToView: @escaping (CGRect) -> CGRect) -> some View {
+        if let readout = state.calibrationTargeting {
+            if let list = readout.battleList {
+                let manual = state.config.targeting.battleListArea != nil
+                selection(pixelsToView(list.area), color: .cyan,
+                          title: "Battle List · \(Format.count(list.entries.count, "entrada", "entradas"))" + (manual ? " (manual)" : ""))
+                ForEach(Array(list.entries.enumerated()), id: \.offset) { i, entry in
+                    marker(pixelsToView(entry.rect), color: entry.isAlvo ? .red : .cyan,
+                           label: entry.isAlvo ? "\(i + 1) Alvo" : "\(i + 1)")
+                }
+            }
+            if let harmony = readout.harmony {
+                let manual = state.config.targeting.harmonyArea != nil
+                selection(pixelsToView(harmony.area), color: .orange,
+                          title: "Harmonia \(harmony.harmony)/\(HarmonyReader.dots)" + (manual ? " (manual)" : ""))
+            }
+            if let creatures = readout.creatures {
+                ForEach(creatures.creatures, id: \.self) { sqm in
+                    if let r = readout.rect(of: sqm) {
+                        let isAlvo = sqm == creatures.target
+                        marker(pixelsToView(r.insetBy(dx: r.width * 0.08, dy: r.height * 0.08)),
+                               color: isAlvo ? .red : .yellow, label: isAlvo ? "Alvo" : nil)
+                    }
+                }
+            }
+            ForEach(readout.corpses ?? [], id: \.self) { sqm in
+                if let r = readout.rect(of: sqm) {
+                    let v = pixelsToView(r.insetBy(dx: r.width * 0.15, dy: r.height * 0.15))
+                    Circle()
+                        .stroke(Color(red: 0.75, green: 0.9, blue: 1), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+                        .frame(width: v.width, height: v.height)
+                        .offset(x: v.minX, y: v.minY)
+                        .help("Corpo com loot em \(sqm.description)")
+                }
+            }
+        }
+    }
+
+    /// A thin outline over something read (an entry, a Criatura), with an optional label inside.
+    private func marker(_ rect: CGRect, color: Color, label: String?) -> some View {
+        Rectangle()
+            .stroke(color, lineWidth: 1.5)
+            .frame(width: rect.width, height: rect.height)
+            .overlay(alignment: .topLeading) {
+                if let label {
+                    Text(label)
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 3)
+                        .background(color.opacity(0.85))
+                        .fixedSize()
+                }
+            }
+            .offset(x: rect.minX, y: rect.minY)
+    }
+
+    @ViewBuilder
+    private var targetingSection: some View {
+        let readout = state.calibrationTargeting
+        LabeledContent {
+            areaSource(.battleList)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Battle List")
+                Text(readout?.battleList.map(listSummary) ?? "Não encontrada")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        LabeledContent {
+            areaSource(.harmony)
+        } label: {
+            HStack(spacing: DS.Space.control) {
+                Text("Harmonia")
+                HarmonyDots(value: readout?.harmony?.harmony)
+            }
+        }
+        LabeledContent("Criaturas") {
+            Text(readout?.creatures.map(creatureSummary) ?? "Sem Área do jogo")
+                .foregroundStyle(.secondary)
+        }
+        LabeledContent("Corpos com loot") {
+            Text(readout?.corpses.map { "\($0.count)" } ?? "Sem Área do jogo")
+                .foregroundStyle(.secondary)
+        }
+        let manual = [TargetingArea.battleList, .harmony].filter { state.manualArea($0) != nil }
+        if manual.isEmpty {
+            Text("Se a leitura estiver errada, escolha “Battle List” ou “Harmonia” em “Arrastar define” e arraste em volta dela.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(manual, id: \.self) { area in
+                Button("\(area.label): voltar ao automático") { state.clearManualArea(area) }
+            }
+        }
+    }
+
+    private func areaSource(_ area: TargetingArea) -> some View {
+        Text(state.manualArea(area) == nil ? "Automática" : "Manual").foregroundStyle(.secondary)
+    }
+
+    /// "2 entradas · Alvo: 1 (45%)"
+    private func listSummary(_ list: BattleListReading) -> String {
+        var text = Format.count(list.entries.count, "entrada", "entradas")
+        if let i = list.entries.firstIndex(where: \.isAlvo) {
+            text += " · Alvo: \(i + 1) (\(Format.percent(list.entries[i].hp)))"
+        }
+        return text
+    }
+
+    /// "3 · Alvo em (1, 0)"
+    private func creatureSummary(_ reading: CreatureReading) -> String {
+        "\(reading.creatures.count)" + (reading.target.map { " · Alvo em \($0)" } ?? "")
+    }
+
     // MARK: - Inspector
 
     private var inspector: some View {
@@ -189,6 +337,7 @@ struct CalibrationView: View {
             Section("Leitura") { reading }
             Section("Ajuste fino — \(target.rawValue)") { rectEditor }
             Section("Barras") { bars }
+            Section("Targeting") { targetingSection }
             Section {
                 settings
             } header: {
@@ -221,7 +370,7 @@ struct CalibrationView: View {
                     state.clearManualBars()
                 }
             } else {
-                Text("Se a leitura estiver errada, escolha “Barra de HP” ou “Barra de Mana” em “Arrastar define” e arraste sobre o interior da barra.")
+                Text("Se a leitura estiver errada, escolha “HP” ou “Mana” em “Arrastar define” e arraste sobre o interior da barra.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -296,7 +445,7 @@ struct CalibrationView: View {
     // MARK: - Ajuste fino
 
     /// The area of the target being dragged: window points for the minimap and the game view,
-    /// capture pixels for the bars (only when selected by hand).
+    /// capture pixels for the bars, the Battle List and the Harmonia (only when selected by hand).
     private var targetRect: Binding<CGRect?> {
         switch target {
         case .minimap: $state.config.minimapRect
@@ -310,6 +459,8 @@ struct CalibrationView: View {
                     state.config.vitalsAreas = areas
                 }
             )
+        case .battleList: $state.config.targeting.battleListArea
+        case .harmony: $state.config.targeting.harmonyArea
         }
     }
 
@@ -326,14 +477,20 @@ struct CalibrationView: View {
                     rectField("altura", \.size.height)
                 }
             }
-            Text(target.bar == nil ? "Em pontos da janela do Tibia." : "Em pixels da captura.")
+            Text(target.inPixels ? "Em pixels da captura." : "Em pontos da janela do Tibia.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
-            Text(target.bar == nil ? "Nenhuma área selecionada. Arraste sobre a captura." : "Barras na detecção automática. Arraste sobre uma barra para escolher à mão.")
+            Text(emptyRectMessage)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var emptyRectMessage: String {
+        if target.bar != nil { return "Barras na detecção automática. Arraste sobre uma barra para escolher à mão." }
+        if let area = target.targetingArea { return "\(area.label) na detecção automática. Arraste em volta dela para escolher à mão." }
+        return "Nenhuma área selecionada. Arraste sobre a captura."
     }
 
     private func rectField(_ title: String, _ keyPath: WritableKeyPath<CGRect, CGFloat>) -> some View {

@@ -19,6 +19,8 @@ public enum TargetingError: LocalizedError, Equatable {
 public final class Targeting: @unchecked Sendable {
     public var onStatus: (@MainActor (TargetingStatus) -> Void)?
     public var onLog: (@MainActor (String) -> Void)?
+    /// Each frame the Targeting read, for the live readout of the Calibração tab.
+    public var onFrame: (@MainActor (CapturedFrame) -> Void)?
 
     private let frames: FrameSource
     private let keyboard: @Sendable (String, () -> Bool) -> Bool
@@ -168,6 +170,7 @@ public final class Targeting: @unchecked Sendable {
                 var reading = read(frame, config: config, run: &run)
                 (reading.position, reading.floor) = await locate(frame, config: config, run: &run)
                 status = decision.step(reading: reading, tibiaFocused: frontmostPID() == frame.pid, config: config.targeting)
+                if isCurrent(id), let onFrame { await MainActor.run { onFrame(frame) } }
             } catch {
                 // Minimized or closed client: for the player, the Battle List just isn't there.
                 status = TargetingStatus(state: .battleListNotFound)

@@ -60,6 +60,10 @@ final class AppState: ObservableObject {
             targeting.update(config: config)
             if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "botConfig") }
             if config.vitalsAreas != oldValue.vitalsAreas { readCalibrationVitals() }
+            if config.gameRect != oldValue.gameRect || config.targeting.battleListArea != oldValue.targeting.battleListArea
+                || config.targeting.harmonyArea != oldValue.targeting.harmonyArea {
+                readCalibrationTargeting()
+            }
         }
     }
     @Published var mapSource: MapSource {
@@ -81,10 +85,19 @@ final class AppState: ObservableObject {
     @Published var hasScreenPermission = TibiaCapturer.hasScreenRecordingPermission
     @Published var hasAccessibilityPermission = Input.hasAccessibilityPermission
     @Published var calibrationFrame: CapturedFrame? {
-        didSet { readCalibrationVitals() }
+        didSet {
+            readCalibrationVitals()
+            readCalibrationTargeting()
+        }
     }
     /// HP and Mana read from the calibration frame (nil when the bars weren't found).
     @Published var calibrationVitals: VitalsReading?
+    /// What the Targeting reads in the calibration frame.
+    @Published var calibrationTargeting: TargetingReadout?
+    /// One Targeting reading of the calibration frame at a time: it takes about a tenth of a
+    /// second, as long as the "Ao vivo" frames take to arrive.
+    var calibrationTargetingReading = false
+    var calibrationTargetingStale = false
     @Published var calibrationGrid: MinimapGrid?
     @Published var calibrationResult: LocateResult?
     @Published var calibrationMessage = ""
@@ -104,12 +117,14 @@ final class AppState: ObservableObject {
     @Published var healerActions: [HealerAction] = []
     /// When each rule last fired, to highlight it in the list.
     @Published var ruleFiredAt: [UUID: Date] = [:]
-    /// When a Healer frame last refreshed the live calibration (at most every 0.2 s).
-    var lastHealerCalibrationFrame = Date.distantPast
+    /// When a Healer or Targeting frame last refreshed the live calibration (at most every 0.2 s).
+    var lastLiveCalibrationFrame = Date.distantPast
     /// Independent of the Cavebot, which waits while it's busy; always opens off.
     let targeting: Targeting
     @Published var targetingStatus = TargetingStatus(state: .off)
     @Published var targetingOn = false
+    /// "Últimas ações" and the Regra de ataque that blinks.
+    @Published var targetingActivity = TargetingActivity()
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?
@@ -133,6 +148,11 @@ final class AppState: ObservableObject {
         installHotkey()
         setUpHealer()
         setUpTargeting()
+        // `open MUBDT.app --args -module calibration -calibrationScreenshot shot.png` opens with a
+        // saved screenshot in the Calibração, for screenshots of the overlays.
+        if let path = defaults.string(forKey: "calibrationScreenshot") {
+            loadCalibrationScreenshot(URL(fileURLWithPath: path))
+        }
     }
 
     // MARK: - Maps
@@ -347,8 +367,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Saves what the bot sees (capture, minimap crop, readings of the minimap and of the HP and
-    /// Mana bars, permissions, log) to a folder for troubleshooting.
+    /// Saves what the bot sees (capture, minimap crop, readings of the minimap, of the HP and Mana
+    /// bars and of the Targeting, permissions, log) to a folder for troubleshooting.
     func saveDiagnostics() {
         refreshPermissions()
         let formatter = DateFormatter()
@@ -383,6 +403,7 @@ final class AppState: ObservableObject {
                 }
                 lines.append("locate: \(result.map { "\($0.position) score=\($0.score) n=\($0.compared) ambiguous=\($0.ambiguous)" } ?? "nil")")
                 lines += await diagnoseVitals(frame, in: dir)
+                lines += await diagnoseTargeting(frame, in: dir)
             } catch {
                 lines.append("captureError: \(error.localizedDescription)")
             }
