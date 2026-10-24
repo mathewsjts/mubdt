@@ -49,7 +49,7 @@ struct HealerView: View {
                 }
                 GridRow {
                     Text("Status").foregroundStyle(.secondary)
-                    Text(state.healerOn ? state.healerStatus.message : "Desligado").lineLimit(2)
+                    Text(state.healerOn ? state.healerStatus.message : HealerStatus.State.off.message).lineLimit(2)
                 }
             }
             .font(.callout)

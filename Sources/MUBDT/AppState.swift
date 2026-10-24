@@ -62,7 +62,7 @@ final class AppState: ObservableObject {
     let frames: FrameSource
     /// Independent of the Cavebot and of the map source; always opens off.
     let healer: Healer
-    @Published var healerStatus = HealerStatus(message: "Desligado")
+    @Published var healerStatus = HealerStatus(state: .off)
     @Published var healerOn = false
     private(set) var store: MapStore
     private(set) var bot: Cavebot

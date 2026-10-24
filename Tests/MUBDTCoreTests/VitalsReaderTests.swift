@@ -3,12 +3,6 @@ import Foundation
 import Testing
 @testable import MUBDTCore
 
-/// Top strip of a real client window (Retina) with the HP and Mana bars.
-private func fixture(_ name: String) throws -> CGImage {
-    let url = try #require(Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Fixtures"))
-    return try #require(loadCGImage(url: url))
-}
-
 /// HP shown in each screenshot (Mana 60/60 in all), from green down to red. In "23.24.33" the
 /// "77/155" text crosses the end of the fill.
 private let screenshots: [(name: String, hp: Double)] = [
