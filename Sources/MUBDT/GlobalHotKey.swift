@@ -1,9 +1,11 @@
 import Carbon.HIToolbox
+import os
 
 /// System-wide hotkey. Unlike an NSEvent monitor it needs no Accessibility permission, works
 /// whichever app is focused, and swallows the keystroke so Tibia doesn't receive it.
 final class GlobalHotKey {
-    private static var nextID: UInt32 = 1
+    /// Id of the next hotkey registered; behind a lock so it never depends on who creates them.
+    private static let nextID = OSAllocatedUnfairLock(initialState: UInt32(1))
 
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -15,8 +17,11 @@ final class GlobalHotKey {
     ///   - modifiers: Carbon modifier mask, e.g. `controlKey | optionKey`.
     init?(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
         self.action = action
-        id = EventHotKeyID(signature: OSType(0x4D55_4244), id: Self.nextID) // "MUBD"
-        Self.nextID += 1
+        let number = Self.nextID.withLock { next in
+            defer { next += 1 }
+            return next
+        }
+        id = EventHotKeyID(signature: OSType(0x4D55_4244), id: number) // "MUBD"
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         // Every hotkey's handler sees every hotkey press: each one acts only on its own id and
