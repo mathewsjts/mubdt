@@ -99,7 +99,7 @@ public final class Cavebot: @unchecked Sendable {
     private var lastLog = ""
     private var lastTileSize: Double?
 
-    public init(store: MapStore, frames: FrameSource = FrameSource()) {
+    public init(store: MapStore, frames: FrameSource) {
         self.store = store
         self.frames = frames
     }
