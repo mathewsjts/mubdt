@@ -6,8 +6,8 @@ Cavebot para o cliente oficial do Tibia no Mac. Lê o minimapa por captura de te
 
 ## Estado atual
 
-- **Validado no jogo**: leitura do minimapa (Retina, com zoom e com ícones), localização do personagem e atalho ⌃⌥P.
-- **Ainda não validado no jogo**: caminhada por cliques no minimapa e waypoints de ação (ladder, corda, pá).
+- **Validado no jogo**: leitura do minimapa (Retina, com zoom e com ícones), localização do personagem, caminhada por cliques no minimapa entre waypoints "Andar" no mesmo andar, loop do script e atalho ⌃⌥P.
+- **Ainda não validado no jogo**: mudança de andar ("Escada / buraco") e waypoints de ação ("Usar (ladder)", "Hotkey + clique" para corda e pá).
 
 ## Como funciona
 
