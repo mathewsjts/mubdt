@@ -130,6 +130,7 @@ final class AppState: ObservableObject {
     private var hotKey: GlobalHotKey?
     private var healerHotKey: GlobalHotKey?
     private var targetingHotKey: GlobalHotKey?
+    private var allHotKey: GlobalHotKey?
 
     init() {
         let defaults = UserDefaults.standard
@@ -260,7 +261,7 @@ final class AppState: ObservableObject {
     }
 
     /// ⌃⌥P stops the bot (walking or tracking) or starts walking; ⌃⌥H turns the Healer on or
-    /// off; ⌃⌥T the Targeting. All work even while Tibia is focused.
+    /// off; ⌃⌥T the Targeting; ⌃⌥A all three together. All work even while Tibia is focused.
     private func installHotkey() {
         hotKey = GlobalHotKey(keyCode: kVK_ANSI_P, modifiers: controlKey | optionKey) { [weak self] in
             Task { @MainActor in
@@ -295,6 +296,27 @@ final class AppState: ObservableObject {
             }
         }
         if targetingHotKey == nil { log("Não consegui registrar o atalho ⌃⌥T (outro app já usa?)", isError: true) }
+
+        allHotKey = GlobalHotKey(keyCode: kVK_ANSI_A, modifiers: controlKey | optionKey) { [weak self] in
+            Task { @MainActor in self?.toggleAll() }
+        }
+        if allHotKey == nil { log("Não consegui registrar o atalho ⌃⌥A (outro app já usa?)", isError: true) }
+    }
+
+    /// With the Healer, the Targeting and the Cavebot walking all on, turns the three off;
+    /// otherwise turns on whichever is off (tracking becomes walking).
+    private func toggleAll() {
+        if healerOn && targetingOn && status.mode == .walk {
+            log("Atalho ⌃⌥A: desligando Healer, Targeting e Cavebot")
+            stopHealer()
+            stopTargeting()
+            stop()
+            return
+        }
+        log("Atalho ⌃⌥A: ligando Healer, Targeting e Cavebot")
+        if !healerOn { startHealer() }
+        if !targetingOn { startTargeting() }
+        if status.mode != .walk { startWalking() }
     }
 
     // MARK: - Calibration

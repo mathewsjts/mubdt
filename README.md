@@ -58,6 +58,7 @@ A barra lateral lista os módulos (**Cavebot**, **Healer**) e as ferramentas (**
    - **Só rastrear** mostra a posição no mapa sem clicar. Use para conferir a calibração.
    - **Iniciar cavebot** anda pelos waypoints, começando pelo waypoint selecionado ou pelo mais próximo.
    - **⌃⌥P**, de qualquer app (inclusive com o Tibia em foco): com o bot rodando, em qualquer modo, ele **para**; parado, ele **inicia** o cavebot. O atalho não precisa de permissão e o Tibia não recebe a tecla. Cada acionamento aparece no *Log*.
+   - **⌃⌥A** liga Healer, Targeting e Cavebot de uma vez (só os que estiverem desligados; "Só rastrear" vira "Iniciar cavebot"). Com os três ligados, desliga os três.
 
 4. **Healer**:
    - Cadastre as **Regras de cura**: HP ou Mana abaixo de um percentual, opcionalmente com um mínimo de Mana, a hotkey que você configurou na action bar do Tibia e o Canal (cura ou poção).
