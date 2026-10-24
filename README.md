@@ -126,4 +126,6 @@ O `vitals` encontra sozinho as barras de HP e Mana no topo da janela e imprime o
 
 O `targeting` imprime o que o Targeting lê no screenshot. Por enquanto, a Harmonia: encontra sozinho a fileira de 5 pontos ao lado da barra de experiência e imprime quantos estão cheios e a área da fileira. Para testar uma área escolhida à mão: `targeting screenshot.png --harmonia <x>,<y>,<w>,<h>`.
 
+Com `--game <x>,<y>,<w>,<h>` (a Área do jogo, 15×11 sqm, em pixels do screenshot), o `targeting` também imprime as Criaturas, o Alvo e os Corpos com loot, cada um pelo sqm relativo ao personagem: `(dx, dy)`, com x para o leste e y para o sul.
+
 Compile a CLI em release: em debug, decodificar os mapas é muito lento. Já o app deve ser aberto sempre pelo `build/MUBDT.app` (via `./scripts/build-app.sh`), não por `swift run`. Rodando pelo terminal, as permissões ficam associadas ao terminal em vez do app.

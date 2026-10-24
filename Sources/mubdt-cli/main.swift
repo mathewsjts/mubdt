@@ -6,7 +6,7 @@ import MUBDTCore
 //   mubdt-cli locate <screenshot.png> <x> <y> <w> <h> [--snap] [--client] [--floor z]
 //   mubdt-cli path <x,y,z> <x,y,z> [--client]
 //   mubdt-cli vitals <screenshot.png> [<x> <y> <w> <h> do HP <x> <y> <w> <h> da Mana]
-//   mubdt-cli targeting <screenshot.png> [--battle-list x,y,w,h] [--harmonia x,y,w,h]
+//   mubdt-cli targeting <screenshot.png> [--battle-list x,y,w,h] [--harmonia x,y,w,h] [--game x,y,w,h]
 
 let args = Array(CommandLine.arguments.dropFirst())
 let useClient = args.contains("--client")
@@ -101,7 +101,13 @@ func run() async throws {
 
     case "targeting":
         guard args.count >= 2, let image = loadCGImage(url: URL(fileURLWithPath: args[1])) else {
-            print("uso: targeting <img> [--battle-list x,y,w,h] [--harmonia x,y,w,h]"); return
+            print("uso: targeting <img> [--battle-list x,y,w,h] [--harmonia x,y,w,h] [--game x,y,w,h]"); return
+        }
+        var gameArea: CGRect?
+        if let text = option("--game") {
+            let n = text.split(separator: ",").compactMap { Double($0) }
+            guard n.count == 4 else { print("Área do jogo inválida"); return }
+            gameArea = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
         }
         var harmonyArea: CGRect?
         if let text = option("--harmonia") {
@@ -122,6 +128,7 @@ func run() async throws {
         } else {
             print("Harmonia não encontrada")
         }
+        printGameArea(image: image, area: gameArea)
         print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
 
     default:
@@ -138,6 +145,22 @@ func printBattleList(image: CGImage, area: CGRect?) {
     for (i, entry) in reading.entries.enumerated() {
         print("  \(i + 1). HP \(Percent.text(entry.hp))\(entry.isAlvo ? " Alvo" : "") clique=\(entry.rect)")
     }
+}
+
+/// Criaturas, Alvo and Corpos com loot in the Área do jogo, by sqm relative to the character
+/// (x to the east, y to the south).
+func printGameArea(image: CGImage, area: CGRect?) {
+    guard let area else {
+        print("Área do jogo: passe --game x,y,w,h (pixels da captura) para ler Criaturas e corpos"); return
+    }
+    guard let creatures = CreatureReader.read(image: image, gameArea: area),
+          let corpses = CorpseReader.read(image: image, gameArea: area)
+    else {
+        print("Área do jogo fora da imagem"); return
+    }
+    print("Criaturas: \(creatures.creatures.count) \(creatures.creatures.map(\.description).joined(separator: " "))")
+    print("Alvo: \(creatures.target?.description ?? "nenhum")")
+    print("Corpos com loot: \(corpses.count) \(corpses.map(\.description).joined(separator: " "))")
 }
 
 let done = DispatchSemaphore(value: 0)
