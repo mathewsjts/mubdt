@@ -3,16 +3,34 @@ import Foundation
 /// A* over a floor's walking costs. Used to pick minimap click points that keep the
 /// character on a real route instead of clicking straight through walls.
 public enum Pathfinder {
+    /// What a search found.
+    public enum Search: Equatable, Sendable {
+        /// The path, start and goal included.
+        case found([Position])
+        /// The map data has no way from start to goal.
+        case noPath
+        /// Nothing can be said: start or goal is past the map data, or they're too far apart to
+        /// search.
+        case unknown
+    }
+
     /// Path from `start` to `goal` (both included). The goal is allowed even when it is not
     /// walkable (stairs, ladders and holes are marked as obstacles in the cost data).
     /// The search is limited to a box around start and goal; a wider box is tried when the
     /// route needs a long detour.
-    public static func findPath(on floor: FloorMap, from start: Position, to goal: Position) -> [Position]? {
-        if start.x == goal.x && start.y == goal.y { return [start] }
-        return search(floor, start, goal, margin: 48) ?? search(floor, start, goal, margin: 200)
+    public static func search(on floor: FloorMap, from start: Position, to goal: Position) -> Search {
+        if start.x == goal.x && start.y == goal.y { return .found([start]) }
+        let near = aStar(floor, start, goal, margin: 48)
+        if case .found = near { return near }
+        return aStar(floor, start, goal, margin: 200)
     }
 
-    private static func search(_ floor: FloorMap, _ start: Position, _ goal: Position, margin: Int, maxBox: Int = 800) -> [Position]? {
+    /// The path, or nil when there's none or nothing can be said (see `search`).
+    public static func findPath(on floor: FloorMap, from start: Position, to goal: Position) -> [Position]? {
+        if case let .found(path) = search(on: floor, from: start, to: goal) { path } else { nil }
+    }
+
+    private static func aStar(_ floor: FloorMap, _ start: Position, _ goal: Position, margin: Int, maxBox: Int = 800) -> Search {
         let minX = max(floor.originX, min(start.x, goal.x) - margin)
         let minY = max(floor.originY, min(start.y, goal.y) - margin)
         let maxX = min(floor.originX + floor.width - 1, max(start.x, goal.x) + margin)
@@ -20,7 +38,7 @@ public enum Pathfinder {
         let w = maxX - minX + 1, h = maxY - minY + 1
         guard w > 0, h > 0, w <= maxBox, h <= maxBox,
               floor.contains(x: start.x, y: start.y), floor.contains(x: goal.x, y: goal.y)
-        else { return nil }
+        else { return .unknown }
 
         let count = w * h
         func index(_ x: Int, _ y: Int) -> Int { (y - minY) * w + (x - minX) }
@@ -71,14 +89,14 @@ public enum Pathfinder {
             }
         }
 
-        guard g[goalIndex] < .infinity else { return nil }
+        guard g[goalIndex] < .infinity else { return .noPath }
         var path: [Position] = []
         var i = goalIndex
         while i != -1 {
             path.append(Position(x: minX + i % w, y: minY + i / w, z: floor.z))
             i = Int(parent[i])
         }
-        return path.reversed()
+        return .found(path.reversed())
     }
 }
 

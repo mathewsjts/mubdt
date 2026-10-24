@@ -651,6 +651,22 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     #expect(status.message == "Atacando" && status.actions.isEmpty)
 }
 
+@Test func thePathfinderTellsNoPathFromAnUnknownMap() {
+    #expect(Pathfinder.search(on: walledFloor, from: here, to: here.offset(dx: 3, dy: 0)) == .found([here, here.offset(dx: 1, dy: 0), here.offset(dx: 2, dy: 0), here.offset(dx: 3, dy: 0)]))
+    #expect(Pathfinder.search(on: walledFloor, from: here, to: here.offset(dx: 6, dy: 0)) == .noPath)
+    // Past the edge of the map data: nothing can be said.
+    #expect(Pathfinder.search(on: walledFloor, from: here, to: Position(x: 32050, y: 32020, z: 7)) == .unknown)
+    #expect(Pathfinder.findPath(on: walledFloor, from: here, to: Position(x: 32050, y: 32020, z: 7)) == nil)
+}
+
+@Test func anAlvoOutsideTheMapDataIsNotIgnoredForWantOfAPath() {
+    var (targeting, _, _, config) = makeTargeting()
+    // Near the east edge of the floor: the Alvo's sqm is past the map data.
+    let nearTheEdge = Position(x: 32036, y: 32020, z: 7)
+    let status = targeting.step(reading: fight([entry(0, alvo: true), entry(1)], alvoSqm: SqmOffset(dx: 5, dy: 0), position: nearTheEdge), tibiaFocused: true, config: config)
+    #expect(status.message == "Atacando" && status.actions.isEmpty)
+}
+
 @Test func anAlvoIgnoredWithoutItsSqmStaysIgnoredWhileTheBattleListChanges() {
     var (targeting, input, clock, config) = makeTargeting()
     func step(_ entries: [BattleListEntry]) -> TargetingStatus {

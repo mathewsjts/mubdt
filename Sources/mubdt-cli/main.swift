@@ -74,11 +74,14 @@ func run() async throws {
         }
         let map = try await store.floor(a.z)
         let t = Date()
-        if let path = Pathfinder.findPath(on: map, from: a, to: b) {
+        switch Pathfinder.search(on: map, from: a, to: b) {
+        case let .found(path):
             print("\(path.count) passos em \(String(format: "%.3f", Date().timeIntervalSince(t)))s")
             print(path.map(\.description).joined(separator: " -> "))
-        } else {
+        case .noPath:
             print("sem caminho")
+        case .unknown:
+            print("sem resposta: ponto fora do mapa ou distantes demais")
         }
 
     case "vitals":

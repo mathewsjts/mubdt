@@ -558,10 +558,11 @@ public struct TargetingDecision {
         defer { self.fight = fight }
         if let place { fight.place = place }
         // The A* runs once per fight, as soon as the Alvo's sqm and the character's are known.
+        // Past the map data it can't tell: nothing is ignored for it, and it's tried again.
         if !fight.pathChecked, let sqm, let position = reading.position, let floor = reading.floor, floor.z == position.z {
-            fight.pathChecked = true
-            let goal = position.offset(dx: sqm.dx, dy: sqm.dy)
-            if Pathfinder.findPath(on: floor, from: position, to: goal) == nil { return .noPath }
+            let result = Pathfinder.search(on: floor, from: position, to: position.offset(dx: sqm.dx, dy: sqm.dy))
+            fight.pathChecked = result != .unknown
+            if result == .noPath { return .noPath }
         }
         // A drop of a point or more counts as damage; less is the reading's noise.
         if alvo.hp < fight.lastHp - Self.hpNoise { fight.lastDrop = now }
