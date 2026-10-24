@@ -26,7 +26,7 @@ struct CalibrationView: View {
                         .help("Salva a captura, a leitura do minimapa e das barras de HP e Mana e o log numa pasta")
                     Spacer()
                     Toggle("Ao vivo", isOn: $state.liveCalibration)
-                        .help("Atualiza a captura com os frames do bot enquanto ele roda")
+                        .help("Atualiza a captura com os frames do Cavebot ou do Healer enquanto rodam")
                 }
                 Picker("Arrastar define", selection: $target) {
                     ForEach(Target.allCases, id: \.self) { Text($0.rawValue).tag($0) }

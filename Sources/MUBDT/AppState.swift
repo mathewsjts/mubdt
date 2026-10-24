@@ -64,6 +64,8 @@ final class AppState: ObservableObject {
     let healer: Healer
     @Published var healerStatus = HealerStatus(state: .off)
     @Published var healerOn = false
+    /// When a Healer frame last refreshed the live calibration (at most every 0.2 s).
+    var lastHealerCalibrationFrame = Date.distantPast
     private(set) var store: MapStore
     private(set) var bot: Cavebot
     private var hotKey: GlobalHotKey?

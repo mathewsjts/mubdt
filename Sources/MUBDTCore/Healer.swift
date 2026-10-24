@@ -6,6 +6,8 @@ import Foundation
 public final class Healer: @unchecked Sendable {
     public var onStatus: (@MainActor (HealerStatus) -> Void)?
     public var onLog: (@MainActor (String) -> Void)?
+    /// Each frame the Healer read, for the live readout of the Calibração tab.
+    public var onFrame: (@MainActor (CapturedFrame) -> Void)?
 
     private let frames: FrameSource
     private let keyboard: @Sendable (String, () -> Bool) -> Bool
@@ -95,6 +97,7 @@ public final class Healer: @unchecked Sendable {
                 tibia.pid = frame.pid
                 let reading = read(frame.image, manualAreas: config.vitalsAreas, run: &run)
                 status = decision.step(reading: reading, tibiaFocused: frontmostPID() == frame.pid, config: config.healer)
+                if isCurrent(id), let onFrame { await MainActor.run { onFrame(frame) } }
             } catch {
                 // Minimized or closed client: for the player, the bars just aren't there.
                 status = HealerStatus(state: .barsNotFound)

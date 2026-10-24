@@ -6,6 +6,17 @@ extension AppState {
         healer.update(config: config)
         healer.onStatus = { [weak self] status in self?.healerStatus = status }
         healer.onLog = { [weak self] text in self?.log(text) }
+        healer.onFrame = { [weak self] frame in self?.receiveHealerFrame(frame) }
+    }
+
+    /// With "Ao vivo" on and the Cavebot stopped, the Healer's frames keep the Calibração
+    /// readout live (the Cavebot's frames, which also bring the minimap, take precedence).
+    private func receiveHealerFrame(_ frame: CapturedFrame) {
+        guard liveCalibration, calibrationFrame != nil, !bot.isRunning,
+              Date().timeIntervalSince(lastHealerCalibrationFrame) >= 0.2
+        else { return }
+        lastHealerCalibrationFrame = Date()
+        calibrationFrame = frame
     }
 
     func startHealer() {

@@ -5,7 +5,8 @@ import MUBDTCore
 extension AppState {
     /// Reads HP and Mana from the calibration frame off the main thread, using the bars selected
     /// by hand when there are any. With "Ao vivo" on, a newer frame may arrive first; only the
-    /// reading of the current frame and areas is kept.
+    /// reading of the current frame and areas is kept, and the bars found in the previous frame
+    /// are tried first, as the Healer does.
     func readCalibrationVitals() {
         guard let frame = calibrationFrame else {
             calibrationVitals = nil
@@ -13,8 +14,13 @@ extension AppState {
         }
         let image = frame.image
         let manual = config.vitalsAreas
+        let previous = liveCalibration ? calibrationVitals?.areas : nil
         Task {
-            let reading = await Task.detached(priority: .userInitiated) { VitalsReader.read(image: image, areas: manual) }.value
+            let reading = await Task.detached(priority: .userInitiated) { () -> VitalsReading? in
+                if let manual { return VitalsReader.read(image: image, areas: manual) }
+                if let previous, let reading = VitalsReader.read(image: image, areas: previous) { return reading }
+                return VitalsReader.read(image: image)
+            }.value
             guard calibrationFrame?.image === image, config.vitalsAreas == manual else { return }
             calibrationVitals = reading
         }
