@@ -151,6 +151,9 @@ final class SystemInputPerformer: @unchecked Sendable {
             guard let savedCursor else { return }
             CGWarpMouseCursorPosition(savedCursor)
             CGAssociateMouseAndMouseCursorPosition(1)
+            // A warp sends no event: without this move Tibia still draws the mouse over what was
+            // clicked (a pink frame and a tooltip on a Battle List entry).
+            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: savedCursor, mouseButton: .left)?.post(tap: .cghidEventTap)
             self.savedCursor = nil
         }
     }

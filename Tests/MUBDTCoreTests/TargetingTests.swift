@@ -128,6 +128,22 @@ private func makeTargeting(_ rules: [AttackRule] = []) -> (TargetingDecision, Fa
     #expect(status.busy)
 }
 
+@Test func withTheAlvoSquareOnScreenItNeverClicksAgainEvenIfTheBattleListMissesTheMark() {
+    // Clicking the Alvo's entry again would stop the attack (and attack/stop/attack looks like a
+    // bot): the red square on screen is enough to know the click took.
+    var (targeting, input, clock, config) = makeTargeting()
+    _ = targeting.step(reading: onlyTheBattleList([entry(0)]), tibiaFocused: true, config: config)
+    let marked = TargetingReading(readout: TargetingReadout(
+        battleList: battleList([entry(0)]),
+        creatures: CreatureReading(creatures: [SqmOffset(dx: 1, dy: 0)], alvo: SqmOffset(dx: 1, dy: 0))))
+    for _ in 0..<10 {
+        clock.advance(1)
+        let status = targeting.step(reading: marked, tibiaFocused: true, config: config)
+        #expect(status.busy)
+    }
+    #expect(input.clicks == ["click 0"])
+}
+
 @Test func withTibiaOutOfFocusNothingIsDoneButItStaysBusy() {
     var (targeting, input, _, config) = makeTargeting([AttackRule(hotkey: "1")])
     let choosing = targeting.step(reading: onlyTheBattleList([entry(0), entry(1)]), tibiaFocused: false, config: config)

@@ -137,6 +137,6 @@ Diferenças da implementação em relação a esta spec, revisadas e mantidas de
 - **Opções do CLI**: além de `--game`, o `mubdt-cli targeting` aceita `--battle-list` e `--harmonia`, as mesmas seleções à mão da Calibração.
 - **`-calibrationScreenshot`**: argumento do app que abre a Calibração com uma captura salva, para conferir os overlays sem o Tibia.
 - **`ModuleToolbarToggle` único**: o liga/desliga do Healer e do Targeting na toolbar é o mesmo componente, em vez de um por módulo.
-- **Constantes fixas**, sem configuração: `deathHp` 0,5 (último HP até o qual o Alvo que some conta como morto), `markWait` 1 s (espera pelo marcador do Alvo depois do clique) e `lootWait` 1 s (espera pelo anel sumir depois da Quick Loot ou do clique no corpo).
+- **Constantes fixas**, sem configuração: `deathHp` 0,5 (último HP até o qual o Alvo que some conta como morto), `markWait` 1 s (espera pelo marcador do Alvo depois do clique; com o quadrado vermelho na tela o bot nunca clica de novo, porque um segundo clique no Alvo cancela o ataque) e `lootWait` 1 s (espera pelo anel sumir depois da Quick Loot ou do clique no corpo).
 - **A\* depois do clique**: a checagem de caminho roda quando o Alvo já está marcado e o sqm dele é lido, não antes de clicar na entrada (a Battle List não diz onde a Criatura está).
 - **Tentativas por corpo contadas em separado**: apertos de Quick Loot ao lado do corpo e cliques para andar até ele têm cada um o limite de `tentativas por corpo`.

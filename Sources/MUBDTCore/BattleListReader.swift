@@ -191,8 +191,11 @@ public enum BattleListReader {
         }
     }
 
+    /// Red dominating: the Alvo's frame is about (202, 10, 10), and about (202, 106, 106) while
+    /// the mouse is over the entry (Tibia lightens it); the hover frame alone is gray.
     static func isRed(_ p: (UInt8, UInt8, UInt8)) -> Bool {
-        p.0 >= 150 && p.1 <= 70 && p.2 <= 70
+        let r = Int(p.0), g = Int(p.1), b = Int(p.2)
+        return r >= 150 && r - g >= 60 && r - b >= 60
     }
 
     /// The "Battle List" title in the window header, drawn in the client's bitmap font: each font

@@ -373,6 +373,13 @@ public struct TargetingDecision {
     /// With no Alvo to keep: attacks the next Criatura, or, with none left (every one ignored, or
     /// an empty Battle List), goes to the Corpos com loot.
     private mutating func attackNextOrLoot(_ entries: [BattleListEntry], reading: TargetingReading, config: TargetingConfig, now: Date, status: inout TargetingStatus) {
+        // The Alvo's square on screen with no entry marked: an attack is on and only the mark in
+        // the Battle List was missed. Clicking now would stop it, so this waits for the mark.
+        if !entries.isEmpty, !entries.contains(where: \.isAlvo), reading.readout.creatures?.alvo != nil {
+            status.state = .choosing
+            status.busy = true
+            return
+        }
         if !entries.isEmpty {
             attackNextOrStop(entries, config: config, now: now, status: &status)
             if status.state == .choosing { return }

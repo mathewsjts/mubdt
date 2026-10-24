@@ -5,8 +5,12 @@ import Testing
 
 /// Entries of each Battle List, top first: HP (measured on the bars: fill over the 262 pixels
 /// inside them) and whether the icon has the red frame of the Alvo. In "13.35.22" and "14.05.00"
-/// the mouse is over a Criatura, which puts a black frame around its icon: not the Alvo.
+/// the mouse is over a Criatura, which puts a black frame around its icon: not the Alvo. The
+/// "hover" ones are frames the Targeting captured right after its own click, with Tibia still
+/// drawing the mouse over the entry: the Alvo's red frame turns pink, a lone hover is light gray.
 private let screenshots: [(name: String, entries: [(hp: Double, isAlvo: Bool)])] = [
+    ("battle-list-alvo-com-hover", [(1, true)]),
+    ("battle-list-hover-sem-alvo", [(1, false)]),
     ("battle-list-13.35.22", [(199.0 / 262, false)]),
     ("battle-list-14.04.03", [(165.0 / 262, true)]),
     ("battle-list-14.04.45", [(219.0 / 262, true), (1, false), (1, false), (1, false)]),
