@@ -4,6 +4,11 @@ Cavebot para o cliente oficial do Tibia no Mac. Lê o minimapa por captura de te
 
 > Usar bots viola as regras da CipSoft e pode dar ban. Use por sua conta e risco, de preferência em servidores que permitem bots.
 
+## Estado atual
+
+- **Validado no jogo**: leitura do minimapa (Retina, com zoom e com ícones), localização do personagem e atalho ⌃⌥P.
+- **Ainda não validado no jogo**: caminhada por cliques no minimapa e waypoints de ação (ladder, corda, pá).
+
 ## Como funciona
 
 1. **Captura**: a cada 200 ms o app captura a janela do Tibia (`com.tibia.client`), mesmo quando outra janela está por cima.
@@ -41,6 +46,8 @@ Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
    - Abra o Tibia e clique em **Capturar janela do Tibia**.
    - Arraste um retângulo aproximado sobre o minimapa. A seleção se encaixa sozinha nas bordas do mapa. O painel da direita mostra o que foi lido ao lado do mapa na posição encontrada; os dois têm que ficar iguais.
    - Para waypoints de ação (ladder, corda, pá), escolha *Área do jogo* e selecione a área do jogo (15×11 sqm).
+   - Confira o **Botão de "usar"** nas configurações. O padrão é o botão direito, que corresponde aos *Classic Controls* do Tibia. Com outro esquema de controles, troque essa opção, senão o waypoint "Usar (ladder)" não funciona.
+   - Não use um zoom do minimapa em que um sqm fique menor que 1 pixel.
    - **Abrir screenshot…** permite testar com os screenshots salvos pelo cliente, sem o jogo aberto.
    - **Salvar diagnóstico** grava a captura, o recorte do minimapa, a leitura, as permissões e o log em `~/Library/Application Support/MUBDT/diagnostics/`.
 2. **Waypoints** (aba *Mapa*):
@@ -51,7 +58,9 @@ Permissões em **Ajustes do Sistema → Privacidade e Segurança**:
 3. **Rodar**:
    - **Só rastrear** mostra a posição no mapa sem clicar. Use para conferir a calibração.
    - **Iniciar cavebot** anda pelos waypoints, começando pelo waypoint selecionado ou pelo mais próximo.
-   - **⌃⌥P** inicia ou para de qualquer lugar.
+   - **⌃⌥P**, de qualquer app (inclusive com o Tibia em foco): com o bot rodando, em qualquer modo, ele **para**; parado, ele **inicia** o cavebot. O atalho não precisa de permissão e o Tibia não recebe a tecla. Cada acionamento aparece na aba *Log*.
+
+> **O bot usa o mouse de verdade.** Durante o cavebot ele traz o Tibia para frente e move o cursor a cada clique (e devolve o cursor depois, se a opção estiver ligada). Enquanto ele anda, você não consegue usar o Mac normalmente. Deixe a janela do MUBDT longe do minimapa e da área do jogo, senão os cliques caem nela.
 
 ### Tipos de waypoint
 
@@ -82,7 +91,9 @@ Sources/MUBDT/          app SwiftUI (mapa, waypoints, calibração)
 Sources/mubdt-cli/      ferramenta de teste offline
 ```
 
-Para testar a leitura num screenshot pela linha de comando:
+### CLI de teste
+
+Testa a leitura num screenshot (por exemplo, o `window.png` de um diagnóstico) sem abrir o app:
 
 ```sh
 swift build -c release --product mubdt-cli
@@ -90,4 +101,9 @@ swift build -c release --product mubdt-cli
 .build/release/mubdt-cli path 32369,32241,7 32416,32150,7
 ```
 
-Use `swift run -c release` em vez do build debug. Em debug, decodificar os mapas é muito lento.
+Opções do `locate`:
+- `--snap`: encaixa a área nas bordas do minimapa, como na calibração.
+- `--floor <z>`: procura só nesse andar.
+- `--client`: usa o minimapa do seu cliente em vez do tibiamaps.
+
+Compile a CLI em release: em debug, decodificar os mapas é muito lento. Já o app deve ser aberto sempre pelo `build/MUBDT.app` (via `./scripts/build-app.sh`), não por `swift run`. Rodando pelo terminal, as permissões ficam associadas ao terminal em vez do app.
