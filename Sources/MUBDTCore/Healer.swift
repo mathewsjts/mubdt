@@ -1,153 +1,127 @@
+import AppKit
 import Foundation
 
-/// The kind of action of a Regra de cura. Each Canal has its own cooldown in Tibia, so a spell
-/// and a potion can be used at the same time, but not two of the same Canal.
-public enum HealChannel: String, Codable, CaseIterable, Sendable {
-    case spell, potion
+/// Reads the HP and Mana bars every `HealerConfig.interval` and presses the hotkeys of the
+/// Regras de cura. Starts and stops on its own, with or without the Cavebot, sharing its frames.
+public final class Healer: @unchecked Sendable {
+    public var onStatus: (@MainActor (HealerStatus) -> Void)?
+    public var onLog: (@MainActor (String) -> Void)?
 
-    public var label: String { self == .spell ? "Magia" : "Poção" }
-}
+    private let frames: FrameSource
+    private let keyboard: @Sendable (String) -> Bool
+    private let frontmostPID: @Sendable () -> pid_t?
+    private let lock = NSLock()
+    private var config = BotConfig()
+    private var loop: Task<Void, Never>?
+    private var generation = 0
 
-/// "If HP is below 60% and Mana at least 10%, press 2": one entry of the Healer's ordered list.
-public struct CureRule: Codable, Equatable, Identifiable, Sendable {
-    public var id = UUID()
-    public var enabled = true
-    public var resource: VitalsBar = .hp
-    /// Percent (0–100): the rule matches while the resource is strictly below it.
-    public var below = 50.0
-    /// Percent (0–100) of Mana the rule needs, if any.
-    public var minMana: Double?
-    /// A key configured in Tibia's action bar, in the format `Input.parseHotkey` accepts.
-    public var hotkey = "1"
-    public var channel: HealChannel = .spell
-
-    public init(enabled: Bool = true, resource: VitalsBar = .hp, below: Double = 50, minMana: Double? = nil, hotkey: String = "1", channel: HealChannel = .spell) {
-        self.enabled = enabled
-        self.resource = resource
-        self.below = below
-        self.minMana = minMana
-        self.hotkey = hotkey
-        self.channel = channel
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = CureRule()
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? d.id
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
-        resource = try c.decodeIfPresent(VitalsBar.self, forKey: .resource) ?? d.resource
-        below = try c.decodeIfPresent(Double.self, forKey: .below) ?? d.below
-        minMana = try c.decodeIfPresent(Double.self, forKey: .minMana)
-        hotkey = try c.decodeIfPresent(String.self, forKey: .hotkey) ?? d.hotkey
-        channel = try c.decodeIfPresent(HealChannel.self, forKey: .channel) ?? d.channel
-    }
-
-    /// "HP abaixo de 60% com Mana ≥ 10% (Magia)", for the Log.
-    public var summary: String {
-        var text = "\(resource.label) abaixo de \(Percent.text(below / 100, dropsZeroDecimal: true))"
-        if let minMana { text += " com Mana ≥ \(Percent.text(minMana / 100, dropsZeroDecimal: true))" }
-        return text + " (\(channel.label))"
-    }
-
-    /// A rule whose hotkey can't be pressed never fires; the UI flags it.
-    public var hasValidHotkey: Bool { Input.parseHotkey(hotkey) != nil }
-
-    /// Whether the rule fires for this reading (cooldowns aside).
-    public func matches(_ reading: VitalsReading) -> Bool {
-        let value = reading[resource] * 100
-        return enabled && hasValidHotkey && value < below && minMana.map { reading.mana * 100 >= $0 } ?? true
-    }
-}
-
-public struct HealerConfig: Codable, Equatable, Sendable {
-    /// In priority order: the first matching rule of each Canal wins.
-    public var rules: [CureRule] = []
-    /// Seconds between two uses of the same Canal.
-    public var spellCooldown = 1.0
-    public var potionCooldown = 1.0
-    /// Seconds between two readings of the bars.
-    public var interval = 0.1
-
-    public init() {}
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = HealerConfig()
-        rules = try c.decodeIfPresent([CureRule].self, forKey: .rules) ?? d.rules
-        spellCooldown = try c.decodeIfPresent(Double.self, forKey: .spellCooldown) ?? d.spellCooldown
-        potionCooldown = try c.decodeIfPresent(Double.self, forKey: .potionCooldown) ?? d.potionCooldown
-        interval = try c.decodeIfPresent(Double.self, forKey: .interval) ?? d.interval
-    }
-
-    /// Moves rules as a drag in the list does (SwiftUI's `onMove` offsets: `destination` is the
-    /// position before the move). The new position is the new priority.
-    public mutating func moveRules(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moved = source.filter(rules.indices.contains).map { rules[$0] }
-        let before = source.filter { $0 < destination }.count
-        for i in source.sorted(by: >) where rules.indices.contains(i) { rules.remove(at: i) }
-        rules.insert(contentsOf: moved, at: min(max(0, destination - before), rules.count))
-    }
-
-    public func cooldown(for channel: HealChannel) -> TimeInterval {
-        channel == .spell ? spellCooldown : potionCooldown
-    }
-}
-
-/// What one decision step saw and did, for the UI and the Log.
-public struct HealerStatus: Equatable, Sendable {
-    /// Fractions from 0 to 1; nil when the bars weren't read.
-    public var hp: Double?
-    public var mana: Double?
-    public var message: String
-    /// Rules whose hotkey was pressed in this step.
-    public var fired: [CureRule]
-
-    public init(hp: Double? = nil, mana: Double? = nil, message: String = "", fired: [CureRule] = []) {
-        self.hp = hp
-        self.mana = mana
-        self.message = message
-        self.fired = fired
-    }
-}
-
-/// The Healer's decision, one step per reading of the bars. The keyboard and the clock are
-/// injected so it can run without the game.
-public struct HealerDecision {
-    public static let barsNotFound = "barras não encontradas"
-    public static let outOfFocus = "Tibia fora de foco"
-    public static let watching = "Vigiando HP e Mana"
-
-    private let keyboard: (String) -> Bool
-    private let clock: () -> Date
-    private var lastUse: [HealChannel: Date] = [:]
+    // Loop state, only touched from the loop task.
+    private var lastLog = ""
+    /// Bars found in an earlier frame: reading known areas is much cheaper than finding them.
+    private var cachedAreas: VitalsAreas?
 
     /// - Parameters:
-    ///   - keyboard: presses a hotkey; false when it couldn't.
-    ///   - clock: the current instant.
-    public init(keyboard: @escaping (String) -> Bool, clock: @escaping () -> Date) {
+    ///   - keyboard: presses a hotkey on the frontmost app.
+    ///   - frontmostPID: the app in front; Tibia is "in focus" when it's the frame's app.
+    public init(
+        frames: FrameSource,
+        keyboard: @escaping @Sendable (String) -> Bool = { Input.press($0) },
+        frontmostPID: @escaping @Sendable () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    ) {
+        self.frames = frames
         self.keyboard = keyboard
-        self.clock = clock
+        self.frontmostPID = frontmostPID
     }
 
-    /// For each Canal whose cooldown has passed, presses the hotkey of its first matching rule.
-    /// Nothing is pressed without a reading or with Tibia out of focus.
-    public mutating func step(reading: VitalsReading?, tibiaFocused: Bool, config: HealerConfig) -> HealerStatus {
-        guard let reading else { return HealerStatus(message: Self.barsNotFound) }
-        var status = HealerStatus(hp: reading.hp, mana: reading.mana, message: Self.watching)
-        // Keys only go to Tibia through the frontmost app; it's never brought to the front.
-        guard tibiaFocused else {
-            status.message = Self.outOfFocus
-            return status
+    public var isRunning: Bool { lock.withLock { loop != nil } }
+
+    /// Uses `healer` and the bars selected by hand (`vitalsAreas`).
+    public func update(config: BotConfig) { lock.withLock { self.config = config } }
+
+    public func start() {
+        stop()
+        let id = lock.withLock { () -> Int in
+            generation += 1
+            return generation
         }
-        let now = clock()
-        for channel in HealChannel.allCases {
-            if let last = lastUse[channel], now.timeIntervalSince(last) < config.cooldown(for: channel) { continue }
-            guard let rule = config.rules.first(where: { $0.channel == channel && $0.matches(reading) }) else { continue }
-            if keyboard(rule.hotkey) {
-                lastUse[channel] = now
-                status.fired.append(rule)
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
+            await self.run(generation: id)
+        }
+        lock.withLock { loop = task }
+    }
+
+    public func stop() {
+        let task = lock.withLock { () -> Task<Void, Never>? in
+            defer { loop = nil }
+            return loop
+        }
+        task?.cancel()
+    }
+
+    // MARK: - Loop
+
+    private func isCurrent(_ id: Int) -> Bool {
+        lock.withLock { generation == id }
+    }
+
+    private func run(generation id: Int) async {
+        await log("Healer ligado")
+        // Cooldowns start over with each start.
+        var decision = HealerDecision(keyboard: keyboard, clock: { Date() })
+        while !Task.isCancelled && isCurrent(id) {
+            let started = Date()
+            let config = lock.withLock { self.config }
+            let interval = max(0.05, config.healer.interval)
+            var status: HealerStatus
+            do {
+                // Half an interval: a recent frame of the Cavebot is reused, never one from the previous step.
+                let frame = try await frames.frame(maxAge: interval / 2)
+                let reading = read(frame.image, manualAreas: config.vitalsAreas)
+                status = decision.step(reading: reading, tibiaFocused: frontmostPID() == frame.pid, config: config.healer)
+            } catch {
+                status = HealerStatus(message: error.localizedDescription)
             }
+            for rule in status.fired {
+                await logAlways("Healer apertou \(rule.hotkey): \(rule.summary)")
+            }
+            await log(status.message)
+            await publish(status)
+            let pause = status.hp == nil && status.message != HealerDecision.barsNotFound ? 0.5 : interval
+            let elapsed = Date().timeIntervalSince(started)
+            try? await Task.sleep(nanoseconds: UInt64(max(0.02, pause - elapsed) * 1_000_000_000))
         }
-        return status
+        guard isCurrent(id) || !isRunning else { return }
+        await publish(HealerStatus(message: "Desligado"))
+        await log("Healer desligado")
+    }
+
+    /// Bars selected by hand when there are any; otherwise the bars found in an earlier frame,
+    /// found again when they no longer read.
+    private func read(_ image: CGImage, manualAreas: VitalsAreas?) -> VitalsReading? {
+        if let manualAreas { return VitalsReader.read(image: image, areas: manualAreas) }
+        if let cachedAreas, let reading = VitalsReader.read(image: image, areas: cachedAreas) { return reading }
+        let reading = VitalsReader.read(image: image)
+        cachedAreas = reading?.areas
+        return reading
+    }
+
+    // MARK: - Reporting
+
+    private func publish(_ status: HealerStatus) async {
+        guard let onStatus else { return }
+        await MainActor.run { onStatus(status) }
+    }
+
+    /// Logs a state of the Healer once, not at every reading.
+    private func log(_ message: String) async {
+        guard message != lastLog else { return }
+        lastLog = message
+        await logAlways(message.hasPrefix("Healer") ? message : "Healer: \(message)")
+    }
+
+    private func logAlways(_ message: String) async {
+        guard let onLog else { return }
+        await MainActor.run { onLog(message) }
     }
 }
