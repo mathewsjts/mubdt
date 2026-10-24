@@ -5,6 +5,7 @@ import MUBDTCore
 //   mubdt-cli locate <screenshot.png> <x> <y> <w> <h> [--snap] [--client] [--floor z]
 //   mubdt-cli path <x,y,z> <x,y,z> [--client]
 //   mubdt-cli vitals <screenshot.png> [<x> <y> <w> <h> do HP <x> <y> <w> <h> da Mana]
+//   mubdt-cli targeting <screenshot.png> [--harmonia x,y,w,h]
 
 let args = Array(CommandLine.arguments.dropFirst())
 let useClient = args.contains("--client")
@@ -97,8 +98,26 @@ func run() async throws {
         print("Mana \(Percent.text(reading.mana)) área=\(reading.areas.mana)")
         print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
 
+    case "targeting":
+        guard args.count >= 2, let image = loadCGImage(url: URL(fileURLWithPath: args[1])) else {
+            print("uso: targeting <img> [--harmonia x,y,w,h]"); return
+        }
+        var harmonyArea: CGRect?
+        if let text = option("--harmonia") {
+            let n = text.split(separator: ",").compactMap { Double($0) }
+            guard n.count == 4 else { print("área da Harmonia inválida"); return }
+            harmonyArea = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+        }
+        let t = Date()
+        if let harmony = HarmonyReader.read(image: image, area: harmonyArea) {
+            print("Harmonia \(harmony.harmony)/\(HarmonyReader.dots) área=\(harmony.area)")
+        } else {
+            print("Harmonia não encontrada")
+        }
+        print("(\(String(format: "%.3f", Date().timeIntervalSince(t)))s)")
+
     default:
-        print("comandos: locate, path, vitals")
+        print("comandos: locate, path, vitals, targeting")
     }
 }
 

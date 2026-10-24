@@ -90,6 +90,7 @@ Sources/MUBDTCore/      lógica sem UI
   MapStore.swift          mapas por andar (tibiamaps ou minimapa do cliente)
   MinimapReader.swift     captura → grade de sqm, detecção de escala e da cruz
   VitalsReader.swift      captura → HP % e Mana %, detecção das barras
+  HarmonyReader.swift     captura → Harmonia (0 a 5), detecção da fileira de pontos
   Localizer.swift         casamento grade × mapa (local e global)
   Pathfinder.swift        A* sobre os custos de caminhada
   Capture.swift           ScreenCaptureKit
@@ -113,6 +114,7 @@ swift build -c release --product mubdt-cli
 .build/release/mubdt-cli locate screenshot.png <x> <y> <largura> <altura>   # área do minimapa em pixels
 .build/release/mubdt-cli path 32369,32241,7 32416,32150,7
 .build/release/mubdt-cli vitals screenshot.png                             # HP % e Mana %
+.build/release/mubdt-cli targeting screenshot.png                          # Harmonia
 ```
 
 Opções do `locate`:
@@ -121,5 +123,7 @@ Opções do `locate`:
 - `--client`: usa o minimapa do seu cliente em vez do tibiamaps.
 
 O `vitals` encontra sozinho as barras de HP e Mana no topo da janela e imprime os percentuais e as áreas das barras em pixels (`x, y, largura, altura`). Para testar áreas escolhidas à mão, passe as do HP e depois as da Mana: `vitals screenshot.png <x> <y> <w> <h> <x> <y> <w> <h>`.
+
+O `targeting` imprime o que o Targeting lê no screenshot. Por enquanto, a Harmonia: encontra sozinho a fileira de 5 pontos ao lado da barra de experiência e imprime quantos estão cheios e a área da fileira. Para testar uma área escolhida à mão: `targeting screenshot.png --harmonia <x>,<y>,<w>,<h>`.
 
 Compile a CLI em release: em debug, decodificar os mapas é muito lento. Já o app deve ser aberto sempre pelo `build/MUBDT.app` (via `./scripts/build-app.sh`), não por `swift run`. Rodando pelo terminal, as permissões ficam associadas ao terminal em vez do app.
