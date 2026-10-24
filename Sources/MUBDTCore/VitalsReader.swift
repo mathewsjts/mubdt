@@ -142,74 +142,125 @@ public enum VitalsReader {
     }
 
     /// The bars are drawn side by side near the top of the window: HP on the left, Mana on the
-    /// right, same height and width, separated by a gray frame. The Mana fill always starts at the
-    /// left of its bar, so a blue band's left edge is where the search starts.
+    /// right, same height and width, separated by a gray frame. Each fill starts at the left of its
+    /// bar, so the search starts at the left edge of a band of fill: the Mana's blue first, then,
+    /// with no Mana (no blue at all), the HP's, which is never empty in game. Other blue or
+    /// saturated bands (side panel widgets, the macOS menu bar) don't make two twin bars that read.
     static func findAreas(image: CGImage) -> VitalsAreas? {
         let searchHeight = min(image.height, max(300, image.height / 3))
         guard image.width >= 100, searchHeight >= 6,
               let buffer = RGBABuffer(image: image, crop: CGRect(x: 0, y: 0, width: image.width, height: searchHeight), rawColors: true)
         else { return nil }
-        let w = buffer.width, h = buffer.height
-        var blue = [Bool](repeating: false, count: w * h)
-        for y in 0..<h {
-            for x in 0..<w { blue[y * w + x] = isManaBlue(buffer.pixel(x, y)) }
+        func reads(_ areas: VitalsAreas?) -> VitalsAreas? {
+            guard let areas, let hp = measure(image: image, around: areas.hp), hp.fill > 0,
+                  measure(image: image, around: areas.mana) != nil
+            else { return nil }
+            return areas
         }
-        func isBlue(_ x: Int, _ y: Int) -> Bool { x >= 0 && x < w && y >= 0 && y < h && blue[y * w + x] }
+        return firstBand(in: buffer, matching: isManaBlue) { edge, rows in
+            reads(BarsBand(rows: rows, buffer: buffer).bars(manaEdge: edge))
+        } ?? firstBand(in: buffer, matching: isSaturated) { edge, rows in
+            reads(BarsBand(rows: rows, buffer: buffer).bars(hpEdge: edge))
+        }
+    }
+
+    /// Tries `bars` at the left edge of each horizontal band of pixels that match (at least 5 in a
+    /// row, the one before not), with the rows the band covers there; the first areas found win.
+    static func firstBand(
+        in buffer: RGBABuffer,
+        matching matches: ((UInt8, UInt8, UInt8)) -> Bool,
+        _ bars: (_ edge: Int, _ rows: ClosedRange<Int>) -> VitalsAreas?
+    ) -> VitalsAreas? {
+        let w = buffer.width, h = buffer.height
+        var mask = [Bool](repeating: false, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w { mask[y * w + x] = matches(buffer.pixel(x, y)) }
+        }
+        func isIn(_ x: Int, _ y: Int) -> Bool { x >= 0 && x < w && y >= 0 && y < h && mask[y * w + x] }
 
         var tried = Set<Int>()
         for y in 0..<h {
-            for x in 0..<(w - 4) where isBlue(x, y) && !isBlue(x - 1, y) && (1...4).allSatisfy({ isBlue(x + $0, y) }) {
-                // Rows of the band: blue just right of the edge, around this row.
+            for x in 0..<(w - 4) where isIn(x, y) && !isIn(x - 1, y) && (1...4).allSatisfy({ isIn(x + $0, y) }) {
+                // Rows of the band: matching just right of the edge, around this row.
                 var top = y, bottom = y
-                while isBlue(x + 2, top - 1) { top -= 1 }
-                while isBlue(x + 2, bottom + 1) { bottom += 1 }
+                while isIn(x + 2, top - 1) { top -= 1 }
+                while isIn(x + 2, bottom + 1) { bottom += 1 }
                 guard tried.insert(top * w + x).inserted else { continue }
-                if let areas = barsBeside(manaEdge: x, rows: top...bottom, buffer: buffer) { return areas }
+                if let areas = bars(x, top...bottom) { return areas }
             }
         }
         return nil
     }
 
-    /// Checks that a blue band starting at `manaEdge` is the Mana bar with the HP bar to its left.
-    static func barsBeside(manaEdge: Int, rows: ClosedRange<Int>, buffer: RGBABuffer) -> VitalsAreas? {
-        guard (6...80).contains(rows.count) else { return nil }
-        let w = buffer.width
-        // A frame column is mid gray from top to bottom of the band. Text and fill never are.
-        func isFrame(_ x: Int) -> Bool {
-            guard x >= 0, x < w else { return true }
+    /// The rows of a band of fill, where the frames around and between the bars are looked for.
+    struct BarsBand {
+        let rows: ClosedRange<Int>
+        let buffer: RGBABuffer
+
+        /// The Mana bar starting at `manaEdge`, with its twin HP bar to the left.
+        func bars(manaEdge: Int) -> VitalsAreas? {
+            guard plausible,
+                  let manaLeft = inside(from: manaEdge - 1, step: -1, limit: 4),
+                  let manaRight = inside(from: manaEdge, step: 1),
+                  let hpRight = acrossFrame(from: manaLeft - 1, step: -1),
+                  let hpLeft = inside(from: hpRight, step: -1)
+            else { return nil }
+            return twins(hp: hpLeft...hpRight, mana: manaLeft...manaRight)
+        }
+
+        /// The HP bar starting at `hpEdge`, with its twin Mana bar to the right.
+        func bars(hpEdge: Int) -> VitalsAreas? {
+            guard plausible,
+                  let hpLeft = inside(from: hpEdge - 1, step: -1, limit: 4),
+                  let hpRight = inside(from: hpEdge, step: 1),
+                  let manaLeft = acrossFrame(from: hpRight + 1, step: 1),
+                  let manaRight = inside(from: manaLeft, step: 1)
+            else { return nil }
+            return twins(hp: hpLeft...hpRight, mana: manaLeft...manaRight)
+        }
+
+        private var plausible: Bool { (6...80).contains(rows.count) }
+
+        /// Both bars, when they are as wide as each other.
+        private func twins(hp: ClosedRange<Int>, mana: ClosedRange<Int>) -> VitalsAreas? {
+            guard mana.count >= 60, abs(hp.count - mana.count) <= max(4, mana.count / 100) else { return nil }
+            let y = CGFloat(rows.lowerBound), height = CGFloat(rows.count)
+            return VitalsAreas(
+                hp: CGRect(x: CGFloat(hp.lowerBound), y: y, width: CGFloat(hp.count), height: height),
+                mana: CGRect(x: CGFloat(mana.lowerBound), y: y, width: CGFloat(mana.count), height: height)
+            )
+        }
+
+        /// A frame column is mid gray from top to bottom of the band. Text and fill never are.
+        private func isFrame(_ x: Int) -> Bool {
+            guard x >= 0, x < buffer.width else { return true }
             let gray = rows.filter { isFrameGray(buffer.pixel(x, $0)) }.count
             return Double(gray) >= 0.8 * Double(rows.count)
         }
+
         /// Last inside column before the frame, walking from `start` by `step`.
-        func inside(from start: Int, step: Int, limit: Int = .max) -> Int? {
+        private func inside(from start: Int, step: Int, limit: Int = .max) -> Int? {
             var x = start, steps = 0
             while !(0..<4).allSatisfy({ isFrame(x + $0 * step) }) {
                 x += step
                 steps += 1
-                if x < 0 || x >= w || steps > limit { return nil }
+                if x < 0 || x >= buffer.width || steps > limit { return nil }
             }
             return x - step
         }
 
-        guard let manaLeft = inside(from: manaEdge - 1, step: -1, limit: 4),
-              let manaRight = inside(from: manaEdge, step: 1)
-        else { return nil }
-        // Cross the frame between the bars.
-        var hpRight = manaLeft - 1, separator = 0
-        while hpRight >= 0 && isFrame(hpRight) {
-            hpRight -= 1
-            separator += 1
-            if separator > 60 { return nil }
+        /// First column of the next bar, crossing the frame between the bars that starts at
+        /// `start`, walking by `step`.
+        private func acrossFrame(from start: Int, step: Int) -> Int? {
+            var x = start, width = 0
+            while x >= 0 && x < buffer.width && isFrame(x) {
+                x += step
+                width += 1
+                if width > 60 { return nil }
+            }
+            guard width >= 4, x > 0, x < buffer.width else { return nil }
+            return x
         }
-        guard separator >= 4, hpRight > 0, let hpLeft = inside(from: hpRight, step: -1) else { return nil }
-
-        let hpWidth = hpRight - hpLeft + 1, manaWidth = manaRight - manaLeft + 1
-        guard manaWidth >= 60, abs(hpWidth - manaWidth) <= max(4, manaWidth / 100) else { return nil }
-        let y = CGFloat(rows.lowerBound), height = CGFloat(rows.count)
-        return VitalsAreas(
-            hp: CGRect(x: CGFloat(hpLeft), y: y, width: CGFloat(hpWidth), height: height),
-            mana: CGRect(x: CGFloat(manaLeft), y: y, width: CGFloat(manaWidth), height: height)
-        )
     }
 
     static func isSaturated(_ p: (UInt8, UInt8, UInt8)) -> Bool {

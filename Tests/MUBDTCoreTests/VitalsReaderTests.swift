@@ -21,11 +21,9 @@ func readsBarsInScreenshot(name: String, hp: Double) throws {
     #expect(abs(reading.mana - 1) * 100 <= 1)
 }
 
-@Test func readsPartialMana() throws {
-    // No screenshot has Mana below 100%: empty the right 30% of the Mana bar by hand, painting
-    // it with the bar's dark gray background.
-    let image = try fixture("barras-23.22.32")
-    let mana = try #require(VitalsReader.read(image: image)).areas.mana
+/// `image` with `rect` (top-left origin pixels) painted with the dark gray background of an
+/// empty bar.
+private func emptying(_ rect: CGRect, of image: CGImage) throws -> CGImage {
     let space = try #require(image.colorSpace)
     let ctx = try #require(CGContext(
         data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -33,14 +31,58 @@ func readsBarsInScreenshot(name: String, hp: Double) throws {
     ))
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     ctx.setFillColor(gray: 40.0 / 255, alpha: 1)
+    ctx.fill(CGRect(x: rect.minX, y: CGFloat(image.height) - rect.maxY, width: rect.width, height: rect.height))
+    return try #require(ctx.makeImage())
+}
+
+@Test func readsPartialMana() throws {
+    // No screenshot has Mana below 100%: empty the right 30% of the Mana bar by hand.
+    let image = try fixture("barras-23.22.32")
+    let mana = try #require(VitalsReader.read(image: image)).areas.mana
     let empty = CGRect(x: mana.minX + mana.width * 0.7, y: mana.minY, width: mana.width * 0.3, height: mana.height)
-    ctx.fill(CGRect(x: empty.minX, y: CGFloat(image.height) - empty.maxY, width: empty.width, height: empty.height))
-    let edited = try #require(ctx.makeImage())
+    let edited = try emptying(empty, of: image)
 
     let reading = try #require(VitalsReader.read(image: edited))
     #expect(reading.areas.mana == mana)
     #expect(abs(reading.mana - 0.7) * 100 <= 1)
     #expect(abs(reading.hp - 148.0 / 155) * 100 <= 1)
+}
+
+@Test(arguments: screenshots)
+func findsBarsWithManaEmpty(name: String, hp: Double) throws {
+    // With no Mana there is no blue band: the bars are found from the HP bar and its twin.
+    let image = try fixture(name)
+    let found = try #require(VitalsReader.read(image: image)).areas
+    let edited = try emptying(found.mana, of: image)
+
+    let reading = try #require(VitalsReader.read(image: edited))
+    #expect(reading.areas == found)
+    #expect(reading.mana == 0)
+    #expect(abs(reading.hp - hp) * 100 <= 1)
+}
+
+@Test func findsBarsWithManaEmptyAboveABlueButton() throws {
+    // A blue button of the side panel ("painel-azul", 2 rows of the window below the bars) is
+    // framed like two small twin bars; with no Mana, it's the first blue band found.
+    let bars = try fixture("barras-23.24.38"), button = try fixture("painel-azul")
+    let space = try #require(bars.colorSpace)
+    let height = 320
+    let ctx = try #require(CGContext(
+        data: nil, width: bars.width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ))
+    ctx.setFillColor(gray: 20.0 / 255, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: bars.width, height: height))
+    // Where each crop was in the window: bars from y 100, the button at 3300, 360.
+    ctx.draw(bars, in: CGRect(x: 0, y: height - bars.height, width: bars.width, height: bars.height))
+    ctx.draw(button, in: CGRect(x: 3300, y: height - 260 - button.height, width: button.width, height: button.height))
+    let window = try #require(ctx.makeImage())
+    let found = try #require(VitalsReader.read(image: window)).areas
+
+    let reading = try #require(VitalsReader.read(image: try emptying(found.mana, of: window)))
+    #expect(reading.areas == found)
+    #expect(reading.mana == 0)
+    #expect(abs(reading.hp - 29.0 / 155) * 100 <= 1)
 }
 
 @Test func findsNothingWithoutBars() throws {
