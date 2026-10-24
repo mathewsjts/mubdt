@@ -651,6 +651,30 @@ private func corpses(_ sqm: [SqmOffset], entries: [BattleListEntry] = [], positi
     #expect(status.message == "Atacando" && status.actions.isEmpty)
 }
 
+@Test func anAlvoIgnoredWithoutItsSqmStaysIgnoredWhileTheBattleListChanges() {
+    var (targeting, input, clock, config) = makeTargeting()
+    func step(_ entries: [BattleListEntry]) -> TargetingStatus {
+        // The Alvo's red square isn't read: no sqm at all.
+        targeting.step(reading: fight(entries, alvoSqm: nil), tibiaFocused: true, config: config)
+    }
+    _ = step([entry(0, alvo: true)])
+    clock.advance(config.noDamageTimeout)
+    #expect(step([entry(0, alvo: true)]).actions == [.ignored(sqm: nil, reason: .noDamage), .stoppedAttack])
+    clock.advance(1)
+    // Another Criatura shows up below it: that one is attacked, not the ignored one.
+    #expect(step([entry(0), entry(1)]).actions == [.attacked(row: 1)])
+    clock.advance(1)
+    _ = step([entry(0), entry(1, hp: 60, alvo: true)])
+    _ = step([entry(0), entry(1, hp: 3, alvo: true), entry(2)])
+    clock.advance(0.2)
+    // It died and the list changed size twice: the ignored one is still left alone.
+    #expect(step([entry(0), entry(1)]).actions == [.quickLoot(corpse: nil), .attacked(row: 1)])
+    #expect(input.clicks == ["click 1", "click 1"])
+    // Once the time ignored is up, it's attacked like any other Criatura.
+    clock.advance(config.ignoredDuration)
+    #expect(step([entry(0)]).actions == [.attacked(row: 0)])
+}
+
 @Test func theSameAlvoWalkingAroundKeepsItsFight() {
     var (targeting, _, clock, config) = makeTargeting()
     _ = targeting.step(reading: fight([entry(0, alvo: true)], alvoSqm: reachable), tibiaFocused: true, config: config)

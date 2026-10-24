@@ -149,11 +149,12 @@ public struct TargetingDecision {
     /// Last click on the Battle List (or press of the stop key): Tibia needs a moment to mark the
     /// Alvo, and a second click on the Alvo would stop the attack.
     private var lastTargetInput: Date?
-    /// Sqm of the Criaturas ignoradas, until their time is up.
-    private var ignored: [IgnoredPlace] = []
+    /// The Criaturas ignoradas, until their time is up.
+    private var ignored: [Ignored] = []
     /// Rows of the Battle List whose Criatura turned out ignored. The Battle List has no
     /// positions, so an entry is only matched to its sqm once it's marked as the Alvo; before
-    /// that, its row is all there is.
+    /// that, its row is all there is. Forgotten when the list changes size; an Alvo ignored
+    /// without its sqm is remembered by its entry instead (`EntryMark`).
     private var rejectedRows: Set<Int> = []
     private var rejectedRowsCount = 0
     /// The fight with the current Alvo.
@@ -197,9 +198,44 @@ public struct TargetingDecision {
         }
     }
 
-    struct IgnoredPlace {
-        var place: Place
+    /// A Criatura ignorada, until its time is up.
+    struct Ignored {
+        enum Mark {
+            /// Where it was on the map (or on screen): what's remembered whenever the Alvo's sqm
+            /// was read during the fight.
+            case place(Place)
+            /// Its entry, when the Alvo's red square was never read during the fight.
+            case entry(EntryMark)
+        }
+
+        var mark: Mark
         var until: Date
+    }
+
+    /// An entry of the Battle List told apart without its sqm, so it stays ignored while the list
+    /// grows and shrinks: by its HP (a Criatura ignored for not losing HP keeps it; without its
+    /// sqm there's no A* check, so that's the only reason) and, among the entries with that HP,
+    /// by its order from the top. That's as far as the Battle List goes without names: two
+    /// Criaturas with the same HP (usually full) are told apart only by their order, so a new one
+    /// listed above the ignored one takes its place in the count until the time ignored is up
+    /// (Tibia lists new Criaturas at the bottom unless the list is sorted otherwise).
+    struct EntryMark {
+        var hp: Double
+        var rank: Int
+
+        init(row: Int, of entries: [BattleListEntry]) {
+            hp = entries[row].hp
+            rank = Self.rank(of: row, in: entries)
+        }
+
+        func matches(row: Int, of entries: [BattleListEntry]) -> Bool {
+            abs(entries[row].hp - hp) <= TargetingDecision.hpNoise && Self.rank(of: row, in: entries) == rank
+        }
+
+        /// How many entries above `row` have its HP.
+        private static func rank(of row: Int, in entries: [BattleListEntry]) -> Int {
+            entries[..<row].filter { abs($0.hp - entries[row].hp) <= TargetingDecision.hpNoise }.count
+        }
     }
 
     struct Fight {
@@ -292,17 +328,18 @@ public struct TargetingDecision {
         guard tibiaFocused else {
             status.state = .outOfFocus
             status.busy = entries.indices.contains { row in
-                row == alvoRow ? !isIgnoredAlvo(row: row, sqm: alvoSqm, position: reading.position) : !rejectedRows.contains(row)
+                row == alvoRow ? !isIgnoredAlvo(row: row, of: entries, sqm: alvoSqm, position: reading.position) : !isRejected(row: row, of: entries)
             } || !pendingCorpses(reading, config: config).isEmpty
             return status
         }
 
         if let alvoRow {
             let alvo = entries[alvoRow]
-            var isIgnored = isIgnoredAlvo(row: alvoRow, sqm: alvoSqm, position: reading.position)
+            var isIgnored = isIgnoredAlvo(row: alvoRow, of: entries, sqm: alvoSqm, position: reading.position)
             if !isIgnored, let reason = track(alvo, row: alvoRow, of: entries, sqm: alvoSqm, reading: reading, noDamageTimeout: config.noDamageTimeout, now: now) {
                 status.actions.append(.ignored(sqm: alvoSqm, reason: reason))
-                if let place = fight?.place { ignored.append(IgnoredPlace(place: place, until: now + config.ignoredDuration)) }
+                let mark: Ignored.Mark = fight?.place.map { .place($0) } ?? .entry(EntryMark(row: alvoRow, of: entries))
+                ignored.append(Ignored(mark: mark, until: now + config.ignoredDuration))
                 isIgnored = true
             }
             if isIgnored {
@@ -475,7 +512,7 @@ public struct TargetingDecision {
     /// Clicks the first entry not known to be a Criatura ignorada; with none left, stops attacking
     /// the Alvo, if one is marked.
     private mutating func attackNextOrStop(_ entries: [BattleListEntry], config: TargetingConfig, now: Date, status: inout TargetingStatus) {
-        if let row = entries.indices.first(where: { !rejectedRows.contains($0) }) {
+        if let row = entries.indices.first(where: { !isRejected(row: $0, of: entries) }) {
             status.state = .choosing
             status.busy = true
             if canClickBattleList(now: now), mouse(center(of: entries[row].rect)) {
@@ -491,12 +528,22 @@ public struct TargetingDecision {
         }
     }
 
-    /// Whether the marked Alvo is a Criatura ignorada: by its sqm when it's on screen, else by
-    /// its row.
-    private func isIgnoredAlvo(row: Int, sqm: SqmOffset?, position: Position?) -> Bool {
-        guard let sqm else { return rejectedRows.contains(row) }
+    /// Whether the entry on `row` is known to be a Criatura ignorada before it's marked: by its
+    /// row, or by the entry of an Alvo ignored without its sqm.
+    private func isRejected(row: Int, of entries: [BattleListEntry]) -> Bool {
+        rejectedRows.contains(row) || ignored.contains { ignored in
+            if case let .entry(mark) = ignored.mark { mark.matches(row: row, of: entries) } else { false }
+        }
+    }
+
+    /// Whether the marked Alvo is a Criatura ignorada: by its sqm when it's on screen, else as
+    /// any entry before it's marked.
+    private func isIgnoredAlvo(row: Int, of entries: [BattleListEntry], sqm: SqmOffset?, position: Position?) -> Bool {
+        guard let sqm else { return isRejected(row: row, of: entries) }
         let place = Place(sqm, position: position)
-        return ignored.contains { $0.place.isNear(place) }
+        return ignored.contains { ignored in
+            if case let .place(ignoredPlace) = ignored.mark { ignoredPlace.isNear(place) } else { false }
+        }
     }
 
     /// Follows the fight with the Alvo; returns why it must be ignored, if it must.
@@ -523,8 +570,9 @@ public struct TargetingDecision {
         return nil
     }
 
-    /// Ignored sqm past their time are forgotten, and with them the rows matched to them; rows
-    /// are also forgotten when the Battle List changes size, since they may now be other Criaturas.
+    /// Criaturas ignoradas past their time are forgotten, and with them the rows matched to them;
+    /// rows are also forgotten when the Battle List changes size, since they may now be other
+    /// Criaturas (the ones ignored by entry are still told apart by their `EntryMark`).
     private mutating func forgetExpired(now: Date, entryCount: Int) {
         let before = ignored.count
         ignored.removeAll { $0.until <= now }
