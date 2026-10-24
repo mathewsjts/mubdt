@@ -25,37 +25,33 @@ public enum Input {
     }
 
     public static func click(at point: CGPoint, button: MouseButton = .left, restoreCursor: Bool = true) {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let original = CGEvent(source: nil)?.location
-        let (downType, upType, cgButton): (CGEventType, CGEventType, CGMouseButton) = button == .left
-            ? (.leftMouseDown, .leftMouseUp, .left)
-            : (.rightMouseDown, .rightMouseUp, .right)
-
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: cgButton)?.post(tap: .cghidEventTap)
-        usleep(25_000)
-        CGEvent(mouseEventSource: source, mouseType: downType, mouseCursorPosition: point, mouseButton: cgButton)?.post(tap: .cghidEventTap)
-        usleep(40_000)
-        CGEvent(mouseEventSource: source, mouseType: upType, mouseCursorPosition: point, mouseButton: cgButton)?.post(tap: .cghidEventTap)
-
-        if restoreCursor, let original {
-            usleep(25_000)
-            CGWarpMouseCursorPosition(original)
-            CGAssociateMouseAndMouseCursorPosition(1)
-        }
+        sequencer.run(clickSteps(at: point, button: button, restoreCursor: restoreCursor))
     }
 
     /// Presses a hotkey such as "F5", "r", "ctrl+r" or "shift+F1".
     public static func press(_ hotkey: String) -> Bool {
         guard let (code, flags) = parseHotkey(hotkey) else { return false }
-        let source = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
-        down?.flags = flags
-        up?.flags = flags
-        down?.post(tap: .cghidEventTap)
-        usleep(40_000)
-        up?.post(tap: .cghidEventTap)
+        sequencer.run(keySteps(code: code, flags: flags))
         return true
+    }
+
+    /// Shared by every module, so a key from one never lands in the middle of another's click.
+    public static let sequencer = InputSequencer(perform: SystemInputPerformer().perform)
+
+    /// Move, press, release and (optionally) put the cursor back where it was.
+    public static func clickSteps(at point: CGPoint, button: MouseButton, restoreCursor: Bool) -> [InputStep] {
+        var steps: [InputStep] = restoreCursor ? [.saveCursor] : []
+        steps += [
+            .mouse(.move, button, point), .pause(25_000),
+            .mouse(.down, button, point), .pause(40_000),
+            .mouse(.up, button, point),
+        ]
+        if restoreCursor { steps += [.pause(25_000), .restoreCursor] }
+        return steps
+    }
+
+    public static func keySteps(code: CGKeyCode, flags: CGEventFlags) -> [InputStep] {
+        [.key(code, flags, down: true), .pause(40_000), .key(code, flags, down: false)]
     }
 
     public static func parseHotkey(_ text: String) -> (CGKeyCode, CGEventFlags)? {
@@ -83,4 +79,65 @@ public enum Input {
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100,
         "f9": 101, "f10": 109, "f11": 103, "f12": 111,
     ]
+}
+
+public enum MouseAction: Sendable { case move, down, up }
+
+/// One step of an input sequence (a whole click or a whole key press).
+public enum InputStep: Equatable, @unchecked Sendable {
+    case mouse(MouseAction, MouseButton, CGPoint)
+    case key(CGKeyCode, CGEventFlags, down: Bool)
+    case pause(useconds_t)
+    /// Remembers where the cursor is, for `restoreCursor` at the end of the same sequence.
+    case saveCursor
+    case restoreCursor
+}
+
+/// Runs input sequences one at a time: a sequence never interleaves with another one,
+/// whichever thread or module sent it.
+public final class InputSequencer: @unchecked Sendable {
+    private let lock = NSLock()
+    private let perform: (InputStep) -> Void
+
+    public init(perform: @escaping (InputStep) -> Void) {
+        self.perform = perform
+    }
+
+    public func run(_ steps: [InputStep]) {
+        lock.withLock { steps.forEach(perform) }
+    }
+}
+
+/// Posts the steps as real CGEvents. Only used through an `InputSequencer`, which serializes access.
+final class SystemInputPerformer: @unchecked Sendable {
+    private var savedCursor: CGPoint?
+
+    func perform(_ step: InputStep) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        switch step {
+        case let .mouse(action, button, point):
+            let cgButton: CGMouseButton = button == .left ? .left : .right
+            let type: CGEventType = switch (action, button) {
+            case (.move, _): .mouseMoved
+            case (.down, .left): .leftMouseDown
+            case (.up, .left): .leftMouseUp
+            case (.down, .right): .rightMouseDown
+            case (.up, .right): .rightMouseUp
+            }
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: cgButton)?.post(tap: .cghidEventTap)
+        case let .key(code, flags, down):
+            let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+        case let .pause(microseconds):
+            usleep(microseconds)
+        case .saveCursor:
+            savedCursor = CGEvent(source: nil)?.location
+        case .restoreCursor:
+            guard let savedCursor else { return }
+            CGWarpMouseCursorPosition(savedCursor)
+            CGAssociateMouseAndMouseCursorPosition(1)
+            self.savedCursor = nil
+        }
+    }
 }
